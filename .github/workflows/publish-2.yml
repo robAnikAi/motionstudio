@@ -1,0 +1,43 @@
+name: Publish 2.0.0 assets
+
+on: workflow_dispatch
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/b
+          get() { curl -fsSL --retry 3 -o "/tmp/b/$2" "$1"; }
+          get https://tmpfiles.org/dl/waApvdmZv7Bl/motionstudio-2.0.0-build.apk MotionStudio-2.0.0-build.apk
+          get https://tmpfiles.org/dl/wwAKvnmTvFNq/motionstudio-2.0.0-win64.zip MotionStudio-2.0.0-win64.zip
+          get https://tmpfiles.org/dl/wYAzvum0vGCL/motionstudio-2.0.0-source.tar.gz MotionStudio-2.0.0-source.tar.gz
+          get https://tmpfiles.org/dl/wzAnvwmJvnF7/01-home.png 01-home.png
+          get https://tmpfiles.org/dl/wlABvVmtvNDz/02-editor.png 02-editor.png
+          get https://tmpfiles.org/dl/wuAvvtmRvjSA/03-timeline.png 03-timeline.png
+          ls -l /tmp/b
+      - name: Sources
+        run: |
+          set -euo pipefail
+          tar xzf /tmp/b/MotionStudio-2.0.0-source.tar.gz -C .
+          rm -f .github/workflows/publish-2.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "MotionStudio 2.0.0: sound, project media folder and 3D scene" || echo "nothing to commit"
+          git tag -f v2.0.0-build
+          git push origin HEAD:main
+          git push -f origin refs/tags/v2.0.0-build
+      - name: Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release upload v2.0.0-build /tmp/b/MotionStudio-2.0.0-build.apk /tmp/b/MotionStudio-2.0.0-win64.zip /tmp/b/MotionStudio-2.0.0-source.tar.gz /tmp/b/01-home.png /tmp/b/02-editor.png /tmp/b/03-timeline.png --clobber --repo "$GITHUB_REPOSITORY"
+          gh release view v2.0.0-build --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | "\(.name) \(.size)"'
