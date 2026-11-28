@@ -54,9 +54,9 @@
 | `MotionStudio-2.0.0-build.apk` | Android 10+ (arm64-v8a) | debug-подпись, устанавливается вручную |
 | `MotionStudio-2.0.0-win64.zip` | Windows 10/11 x64 | portable: `MotionStudio.exe` + `ffmpeg.exe`, без установки |
 
-Сборка 2.0.0-build ещё не опубликована релизом: готовые файлы лежат в `dist/`
+Сборка 2.0.0-build опубликована в [Releases](https://github.com/robAnikAi/motionstudio/releases/tag/v2.0.0-build), копии файлов — в `dist/`
 (`MotionStudio-2.0.0-build.apk`, `MotionStudio-2.0.0-win64.zip`). В [Releases](https://github.com/robAnikAi/motionstudio/releases)
-пока лежит версия 1.0.0-build.
+также доступна версия 1.0.0-build.
 
 ### Android
 
