@@ -6,7 +6,7 @@
 
 Версия: **2.0.0-build** — звук, папка проекта и 3D-сцена.
 
-![Главный экран](shots/01-home.png)
+![Главный экран](https://github.com/robAnikAi/motionstudio/releases/download/v2.0.0-build/01-home.png)
 
 ## Возможности
 
@@ -40,7 +40,7 @@
 
 | Редактор | Таймлайн и свойства |
 | --- | --- |
-| ![Редактор](shots/02-editor.png) | ![Таймлайн](shots/03-timeline.png) |
+| ![Редактор](https://github.com/robAnikAi/motionstudio/releases/download/v2.0.0-build/02-editor.png) | ![Таймлайн](https://github.com/robAnikAi/motionstudio/releases/download/v2.0.0-build/03-timeline.png) |
 
 Скриншоты сняты с настоящей ПК-сборки: окно рендерится в headless-режиме (`MotionStudio.exe --shot <папка>`) тем же
 кодом, что и на экране.
