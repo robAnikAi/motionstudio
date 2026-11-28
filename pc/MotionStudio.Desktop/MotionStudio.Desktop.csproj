@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>MotionStudio</AssemblyName>
+    <RootNamespace>MotionStudio</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <Version>1.0.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+    <Product>MotionStudio</Product>
+    <Company>MotionStudio</Company>
+    <Description>Native motion design editor for Windows</Description>
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.1.4" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.1.4" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.1.4" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="11.1.4" />
+    <PackageReference Include="Avalonia.Headless" Version="11.1.4" />
+    <!-- Linux is only used for headless rendering of the README screenshots. -->
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="2.88.8" />
+  </ItemGroup>
+
+  <!-- Local Linux builds (used only to render the README screenshots) need the
+       fontconfig-free Skia build; the Windows package is unaffected. -->
+  <Target Name="CopyNoDepsSkia" AfterTargets="Build" Condition="'$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Linux'))">
+    <ItemGroup>
+      <NoDepsSkia Include="$(NuGetPackageRoot)skiasharp.nativeassets.linux.nodependencies/2.88.8/runtimes/linux-x64/native/libSkiaSharp.so" />
+    </ItemGroup>
+    <Copy SourceFiles="@(NoDepsSkia)" DestinationFolder="$(OutDir)runtimes/linux-x64/native" Condition="Exists('%(NoDepsSkia.Identity)')" />
+  </Target>
+
+</Project>

@@ -1,0 +1,15 @@
+<resources>
+    <color name="bg">#0A0C12</color>
+    <color name="bg_soft">#0E1119</color>
+    <color name="surface">#151A24</color>
+    <color name="surface_alt">#11151E</color>
+    <color name="line">#242B3A</color>
+    <color name="text">#E9EDF8</color>
+    <color name="muted">#8A93A9</color>
+    <color name="accent">#6E8BFF</color>
+    <color name="accent_2">#A86BFF</color>
+    <color name="danger">#FF5D6C</color>
+    <color name="ok">#39D98A</color>
+    <color name="icon_bg">#0A0C12</color>
+    <color name="icon_fg">#6E8BFF</color>
+</resources>

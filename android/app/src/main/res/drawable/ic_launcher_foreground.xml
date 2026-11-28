@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- keyframe diamonds -->
+    <path
+        android:fillColor="#7C8BFF"
+        android:pathData="M30,34 L38,42 L30,50 L22,42 Z" />
+    <path
+        android:fillColor="#5B8CFF"
+        android:pathData="M78,58 L86,66 L78,74 L70,66 Z" />
+    <!-- play triangle -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M46,36 L74,54 L46,72 Z" />
+    <!-- timeline bar -->
+    <path
+        android:fillColor="#2E3552"
+        android:pathData="M24,80 L84,80 L84,84 L24,84 Z" />
+</vector>

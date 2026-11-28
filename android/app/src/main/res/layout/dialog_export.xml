@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingLeft="20dp"
+    android:paddingTop="6dp"
+    android:paddingRight="20dp">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Разрешение"
+        android:textColor="@color/muted"
+        android:textSize="11sp" />
+
+    <Spinner
+        android:id="@+id/sp_resolution"
+        android:layout_width="match_parent"
+        android:layout_height="48dp" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Кадров в секунду"
+        android:textColor="@color/muted"
+        android:textSize="11sp" />
+
+    <Spinner
+        android:id="@+id/sp_fps"
+        android:layout_width="match_parent"
+        android:layout_height="48dp" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Кодек"
+        android:textColor="@color/muted"
+        android:textSize="11sp" />
+
+    <Spinner
+        android:id="@+id/sp_codec"
+        android:layout_width="match_parent"
+        android:layout_height="48dp" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:lineSpacingExtra="2dp"
+        android:text="Каждый кадр рисуется нативно и отправляется в FFmpeg без записи на диск. Готовый файл появится в Download/MotionStudio."
+        android:textColor="@color/muted"
+        android:textSize="11sp" />
+</LinearLayout>

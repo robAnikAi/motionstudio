@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MotionStudio</string>
+    <string name="open_html">Открыть анимацию</string>
+    <string name="tagline">Нативный видеоредактор анимации</string>
+</resources>

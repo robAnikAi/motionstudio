@@ -128,7 +128,7 @@ Android (нужны JDK 17 и Android SDK 34):
 
 ```bash
 cd android
-JAVA_HOME=/path/to/jdk-17 ./gradlew assembleDebug
+JAVA_HOME=/path/to/jdk-17 gradle assembleDebug   # Gradle 8.7
 # APK: app/build/outputs/apk/debug/app-debug.apk
 ```
 

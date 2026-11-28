@@ -1,0 +1,15 @@
+## Android / Gradle
+android/.gradle/
+android/local.properties
+android/app/build/
+*.apk
+*.aab
+
+## .NET / Avalonia
+bin/
+obj/
+*.user
+
+## Артефакты сборки
+dist/
+shots/
