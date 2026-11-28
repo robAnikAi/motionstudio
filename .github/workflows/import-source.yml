@@ -1,0 +1,73 @@
+name: Import source tree
+
+# Одноразовая задача: разложить исходники 1.0.0-build по репозиторию
+# и заменить архив исходников в релизе более полной версией.
+on:
+  push:
+    paths:
+      - ".github/workflows/import-source.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download source archive
+        run: |
+          set -euo pipefail
+          page="https://tmpfiles.org/wVA1vM4Izm7R/src.tar.gz"
+          for attempt in 1 2 3 4 5; do
+            link=$(curl -fsSL -A "Mozilla/5.0" "$page" \
+              | grep -oE 'https://tmpfiles\.org/dl/[0-9]+\.[a-f0-9]+/[^"]+' | head -1 || true)
+            if [ -n "$link" ] && curl -fSL --retry 3 --max-time 300 -A "Mozilla/5.0" -o src.tar.gz "$link"; then
+              break
+            fi
+            echo "attempt $attempt failed"; sleep 10
+          done
+          ls -l src.tar.gz
+          tar -tzf src.tar.gz | wc -l
+
+      - name: Import into repository
+        run: |
+          set -euo pipefail
+          tar -xzf src.tar.gz
+          rm -f src.tar.gz android/local.properties
+          cat > .gitignore <<'EOF'
+          ## Android / Gradle
+          android/.gradle/
+          android/local.properties
+          android/app/build/
+          *.apk
+          *.aab
+
+          ## .NET / Avalonia
+          bin/
+          obj/
+          *.user
+
+          ## Артефакты сборки
+          dist/
+          shots/
+          EOF
+          # Gradle-обёртки в проекте нет — собираем установленным Gradle 8.7
+          sed -i 's|JAVA_HOME=/path/to/jdk-17 ./gradlew assembleDebug|JAVA_HOME=/path/to/jdk-17 gradle assembleDebug   # Gradle 8.7|' README.md
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "src: исходный код MotionStudio 1.0.0-build (Kotlin + C#)"
+          git push
+
+      - name: Replace source asset in release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/out && mkdir -p /tmp/out
+          git archive --format=tar.gz --prefix=MotionStudio-1.0.0/ -o /tmp/out/MotionStudio-1.0.0-source.tar.gz HEAD
+          gh release upload v1.0.0-build /tmp/out/MotionStudio-1.0.0-source.tar.gz --repo "$GITHUB_REPOSITORY" --clobber
+          gh release view v1.0.0-build --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | "\(.name) \(.size)"'
