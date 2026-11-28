@@ -15,6 +15,9 @@ public sealed class TimelineRow
     public List<double> Keyframes { get; init; } = new();
     public Color Color { get; init; } = Skin.Accent;
     public int Depth { get; init; }
+
+    /// <summary>Sound layers show where they play instead of keyframes.</summary>
+    public (double Start, double End)? Span { get; init; }
 }
 
 /// <summary>Ruler + per-layer keyframe tracks with a draggable playhead.</summary>
@@ -80,6 +83,18 @@ public sealed class TimelineControl : Control
             DrawText(context, indent + row.Label, 14, top + 8, 11.5, labelBrush);
             context.DrawLine(_linePen, new Point(LabelWidth, top + RowHeight), new Point(Bounds.Width, top + RowHeight));
             context.DrawLine(_linePen, new Point(LabelWidth, top), new Point(LabelWidth, top + RowHeight));
+
+            if (row.Span is { } span)
+            {
+                var spanStart = TimeToX(span.Start);
+                var spanEnd = Math.Max(spanStart + 3, TimeToX(span.End));
+                context.DrawRectangle(new SolidColorBrush(Color.FromArgb(90, 57, 217, 138)), null,
+                    new Rect(spanStart, top + RowHeight * 0.26, spanEnd - spanStart, RowHeight * 0.48), 6, 6);
+                context.DrawRectangle(new SolidColorBrush(Color.FromArgb(210, 57, 217, 138)), null,
+                    new Rect(spanStart, top + RowHeight * 0.26, 2, RowHeight * 0.48));
+                context.DrawRectangle(new SolidColorBrush(Color.FromArgb(210, 57, 217, 138)), null,
+                    new Rect(spanEnd - 2, top + RowHeight * 0.26, 2, RowHeight * 0.48));
+            }
 
             if (row.Keyframes.Count > 0)
             {

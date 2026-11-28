@@ -1,15 +1,20 @@
+using System.Diagnostics;
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using MotionStudio.Data;
 using MotionStudio.Export;
 using MotionStudio.Model;
+using MotionStudio.Render;
 
 namespace MotionStudio.UI;
 
-/// <summary>Desktop editor: layers on the left, stage in the middle, inspector on the right, timeline below.</summary>
+/// <summary>Desktop editor: layers and media on the left, stage in the middle, inspector right, timeline below.</summary>
 public sealed class EditorView : UserControl
 {
     private readonly Scene _scene;
@@ -19,6 +24,7 @@ public sealed class EditorView : UserControl
     private readonly StageControl _stage = new();
     private readonly TimelineControl _timeline = new();
     private readonly StackPanel _layers = new() { Spacing = 5 };
+    private readonly StackPanel _media = new() { Spacing = 6 };
     private readonly StackPanel _inspector = new() { Spacing = 2 };
     private readonly TextBlock _title = Skin.Text("", 15.5, bold: true);
     private readonly TextBlock _subtitle = Skin.Text("", 11, Skin.MutedBrush);
@@ -78,9 +84,9 @@ public sealed class EditorView : UserControl
         var root = new Grid { RowDefinitions = new RowDefinitions("64,*,256") };
         root.Children.Add(BuildTopBar());
 
-        var content = new Grid { ColumnDefinitions = new ColumnDefinitions("254,*,338") };
+        var content = new Grid { ColumnDefinitions = new ColumnDefinitions("296,*,338") };
         Grid.SetRow(content, 1);
-        content.Children.Add(BuildLayersPanel());
+        content.Children.Add(BuildLeftPanel());
 
         var center = BuildStageColumn();
         Grid.SetColumn(center, 1);
@@ -120,6 +126,7 @@ public sealed class EditorView : UserControl
             Spacing = 10,
             VerticalAlignment = VerticalAlignment.Center,
         };
+        right.Children.Add(Skin.Pill($"{_scene.Width}×{_scene.Height} · фикс."));
         right.Children.Add(Skin.GhostButton("Сохранить", () => { Save(); Flash("Сохранено"); }, 12));
         right.Children.Add(Skin.PrimaryButton("Экспорт видео", Export, 12.5));
 
@@ -142,16 +149,16 @@ public sealed class EditorView : UserControl
         };
     }
 
-    private Control BuildLayersPanel()
+    private Control BuildLeftPanel()
     {
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         header.Children.Add(Skin.Text("Слои", 13.5, bold: true));
-        var addButton = Skin.GhostButton("+ Слой", AddLayer, 11.5);
+        var addButton = Skin.GhostButton("+ Слой", () => _ = ShowAddLayerAsync(), 11.5);
         addButton.Padding = new Thickness(10, 4);
         Grid.SetColumn(addButton, 1);
         header.Children.Add(addButton);
 
-        var footer = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), Margin = new Thickness(0, 8, 0, 0) };
+        var footer = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), Margin = new Thickness(0, 6, 0, 0) };
         var duplicate = Skin.GhostButton("Копия", DuplicateLayer, 11.5);
         var remove = Skin.GhostButton("Удалить", DeleteLayer, 11.5);
         remove.Foreground = new SolidColorBrush(Skin.Danger);
@@ -160,19 +167,60 @@ public sealed class EditorView : UserControl
         Grid.SetColumn(remove, 1);
         footer.Children.Add(remove);
 
-        var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), Margin = new Thickness(12) };
-        layout.Children.Add(header);
-        var scroll = new ScrollViewer { Content = _layers, Margin = new Thickness(0, 10, 0, 0) };
-        Grid.SetRow(scroll, 1);
-        layout.Children.Add(scroll);
+        var layersLayout = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), Margin = new Thickness(12, 12, 12, 8) };
+        layersLayout.Children.Add(header);
+        var layerScroll = new ScrollViewer { Content = _layers, Margin = new Thickness(0, 8, 0, 0) };
+        Grid.SetRow(layerScroll, 1);
+        layersLayout.Children.Add(layerScroll);
         Grid.SetRow(footer, 2);
-        layout.Children.Add(footer);
+        layersLayout.Children.Add(footer);
 
-        return new Border
+        var mediaPanel = BuildMediaPanel();
+
+        var left = new Grid { RowDefinitions = new RowDefinitions("*,Auto") };
+        left.Children.Add(new Border
         {
             Background = new SolidColorBrush(Skin.SurfaceAlt),
             BorderBrush = Skin.LineBrush,
             BorderThickness = new Thickness(0, 0, 1, 0),
+            Child = layersLayout,
+        });
+        Grid.SetRow(mediaPanel, 1);
+        left.Children.Add(mediaPanel);
+        return left;
+    }
+
+    private Control BuildMediaPanel()
+    {
+        var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto") };
+        header.Children.Add(Skin.Text("Медиа проекта", 12.5, bold: true));
+        var sound = Skin.GhostButton("♪ Звук", () => _ = ImportAssetAsync("audio"), 10.5);
+        sound.Padding = new Thickness(8, 4);
+        sound.Margin = new Thickness(4, 0, 0, 0);
+        Grid.SetColumn(sound, 1);
+        header.Children.Add(sound);
+        var picture = Skin.GhostButton("▣ Фото", () => _ = ImportAssetAsync("image"), 10.5);
+        picture.Padding = new Thickness(8, 4);
+        picture.Margin = new Thickness(4, 0, 0, 0);
+        Grid.SetColumn(picture, 2);
+        header.Children.Add(picture);
+
+        var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto"), Margin = new Thickness(12, 10, 12, 10) };
+        layout.Children.Add(header);
+        var scroll = new ScrollViewer
+        {
+            Content = _media,
+            MaxHeight = 140,
+            Margin = new Thickness(0, 8, 0, 0),
+        };
+        Grid.SetRow(scroll, 1);
+        layout.Children.Add(scroll);
+
+        return new Border
+        {
+            Background = new SolidColorBrush(Color.Parse("#0D1118")),
+            BorderBrush = Skin.LineBrush,
+            BorderThickness = new Thickness(0, 1, 1, 0),
             Child = layout,
         };
     }
@@ -242,12 +290,15 @@ public sealed class EditorView : UserControl
 
     public void RefreshAll()
     {
+        var media = _scene.Assets.Count == 0 ? "" : $" · {_scene.Assets.Count} файлов";
+        var threeD = Scene3D.Has3D(_scene) ? " · 3D" : "";
         _title.Text = _scene.Name;
-        _subtitle.Text = $"{_scene.Layers.Count} слоёв · {_scene.Width}×{_scene.Height} · {_scene.Fps} fps · {_scene.Duration:0.#} c";
+        _subtitle.Text = $"{_scene.Layers.Count} слоёв · {_scene.Width}×{_scene.Height} · {_scene.Fps} fps · {_scene.Duration:0.#} c{media}{threeD}";
         _timeline.Duration = _scene.Duration;
         _stage.Scene = _scene;
         _stage.SelectedId = _selectedId;
         RefreshLayers();
+        RefreshMedia();
         RefreshInspector();
         RefreshTimeline();
         Sync();
@@ -256,7 +307,13 @@ public sealed class EditorView : UserControl
     private void RefreshLayers()
     {
         _layers.Children.Clear();
-        foreach (var (layer, depth) in _scene.OrderedLayers())
+        if (_scene.Layers.Count == 0)
+        {
+            _layers.Children.Add(Skin.Text("Слоёв нет — нажмите «+ Слой».", 11.5, Skin.MutedBrush, wrap: true));
+            return;
+        }
+        // Front-most layer first, like every other timeline editor.
+        foreach (var (layer, depth) in _scene.OrderedLayers().Reverse())
         {
             _layers.Children.Add(LayerRow(layer, depth));
         }
@@ -277,17 +334,19 @@ public sealed class EditorView : UserControl
         var name = Skin.Text(layer.Name, 12.5, selected ? Skin.TextBrush : new SolidColorBrush(Color.Parse("#C7CEDF")), bold: selected);
         var keys = layer.Tracks.Values.Sum(list => list.Count);
         var meta = Skin.Text(
-            keys > 0 ? $"{layer.Type} · ◆ {keys}" : layer.Type, 10, Skin.MutedBrush);
-        var info = new StackPanel { Spacing = 0, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            keys > 0 ? $"{MetaFor(layer)} · ◆ {keys}" : MetaFor(layer), 10, Skin.MutedBrush);
+        var info = new StackPanel { Spacing = 0, Margin = new Thickness(7, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         info.Children.Add(name);
         info.Children.Add(meta);
 
+        var up = TinyButton("↑", () => MoveLayer(layer, 1));
+        var down = TinyButton("↓", () => MoveLayer(layer, -1));
         var eye = new Button
         {
             Content = layer.Visible ? "●" : "○",
-            FontSize = 13,
-            Width = 28,
-            Height = 26,
+            FontSize = 12.5,
+            Width = 24,
+            Height = 24,
             Padding = new Thickness(0),
             Background = Brushes.Transparent,
             BorderThickness = new Thickness(0),
@@ -300,13 +359,18 @@ public sealed class EditorView : UserControl
             RefreshAll();
         };
 
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 0 };
+        actions.Children.Add(up);
+        actions.Children.Add(down);
+        actions.Children.Add(eye);
+
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
         if (depth > 0) grid.Margin = new Thickness(depth * 14, 0, 0, 0);
         grid.Children.Add(glyph);
         Grid.SetColumn(info, 1);
         grid.Children.Add(info);
-        Grid.SetColumn(eye, 2);
-        grid.Children.Add(eye);
+        Grid.SetColumn(actions, 2);
+        grid.Children.Add(actions);
 
         var border = new Border
         {
@@ -314,12 +378,102 @@ public sealed class EditorView : UserControl
             BorderBrush = selected ? Skin.AccentBrush : Brushes.Transparent,
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(7),
+            Padding = new Thickness(6),
             Child = grid,
             Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand),
         };
         border.PointerPressed += (_, _) => SelectLayer(layer.Id);
         return border;
+    }
+
+    private Control TinyButton(string text, Action click)
+    {
+        var button = new Button
+        {
+            Content = text,
+            FontSize = 10.5,
+            Width = 20,
+            Height = 24,
+            Padding = new Thickness(0),
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Foreground = Skin.MutedBrush,
+        };
+        button.Click += (_, _) => click();
+        return button;
+    }
+
+    private void RefreshMedia()
+    {
+        _media.Children.Clear();
+        if (_scene.Assets.Count == 0)
+        {
+            _media.Children.Add(Skin.Text(
+                "Папка проекта пуста. Добавьте звук или картинку — файл скопируется в проект.",
+                10.5, Skin.MutedBrush, wrap: true));
+            return;
+        }
+        foreach (var asset in _scene.Assets) _media.Children.Add(MediaRow(asset));
+    }
+
+    private Control MediaRow(Asset asset)
+    {
+        Control preview;
+        if (asset.Kind == "image" && MediaStore.Image(_scene, asset) is { } bitmap)
+        {
+            preview = new Border
+            {
+                Width = 54,
+                Height = 34,
+                CornerRadius = new CornerRadius(7),
+                ClipToBounds = true,
+                Child = new Image { Source = bitmap, Stretch = Stretch.UniformToFill },
+            };
+        }
+        else
+        {
+            preview = new Border
+            {
+                Width = 54,
+                Height = 34,
+                CornerRadius = new CornerRadius(7),
+                Background = new SolidColorBrush(Color.Parse("#0B0F17")),
+                Child = Skin.Text("♪", 15, Skin.AccentBrush, align: TextAlignment.Center),
+            };
+        }
+
+        var info = new StackPanel { Spacing = 0, Margin = new Thickness(7, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
+        info.Children.Add(Skin.Text(asset.Name, 11.5, Skin.TextBrush));
+        var meta = asset.Kind == "audio"
+            ? (asset.Duration > 0.05 ? $"звук · {asset.Duration:0.0} c" : "звук")
+            : $"картинка · {asset.Width}×{asset.Height}";
+        info.Children.Add(Skin.Text(meta, 9.5, Skin.MutedBrush));
+
+        var add = TinyButton("＋", () => AddAssetLayer(asset));
+        var play = TinyButton("▶", () => OpenInPlayer(asset));
+        var remove = TinyButton("✕", () => _ = RemoveAssetAsync(asset));
+
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 0, VerticalAlignment = VerticalAlignment.Center };
+        actions.Children.Add(add);
+        actions.Children.Add(play);
+        actions.Children.Add(remove);
+
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
+        grid.Children.Add(preview);
+        Grid.SetColumn(info, 1);
+        grid.Children.Add(info);
+        Grid.SetColumn(actions, 2);
+        grid.Children.Add(actions);
+
+        return new Border
+        {
+            Background = new SolidColorBrush(Skin.Surface),
+            BorderBrush = Skin.LineBrush,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(9),
+            Padding = new Thickness(5),
+            Child = grid,
+        };
     }
 
     private void RefreshInspector()
@@ -339,13 +493,11 @@ public sealed class EditorView : UserControl
             _title.Text = value;
             Save();
         }));
-        _inspector.Children.Add(SliderRow("Длительность, с", 1, 120, _scene.Duration, value =>
+        _inspector.Children.Add(SliderRow("Длительность, с", 1, 600, _scene.Duration, value =>
         {
             _scene.Duration = value;
             _timeline.Duration = value;
             if (_time > value) _time = value;
-            _subtitle.Text = $"{_scene.Layers.Count} слоёв · {_scene.Width}×{_scene.Height} · {_scene.Fps} fps · {_scene.Duration:0.#} c";
-            Sync();
             Save();
         }));
         _inspector.Children.Add(ChoiceRow("Кадры в секунду", $"{_scene.Fps} fps", () =>
@@ -354,18 +506,8 @@ public sealed class EditorView : UserControl
             RefreshAll();
             Save();
         }));
-        _inspector.Children.Add(ChoiceRow("Формат кадра", $"{_scene.Width}×{_scene.Height}", () =>
-        {
-            switch (_scene.Width)
-            {
-                case 1920: _scene.Width = 1080; _scene.Height = 1920; break;
-                case 1080 when _scene.Height == 1920: _scene.Width = 1080; _scene.Height = 1080; break;
-                case 1080: _scene.Width = 1440; _scene.Height = 1080; break;
-                default: _scene.Width = 1920; _scene.Height = 1080; break;
-            }
-            RefreshAll();
-            Save();
-        }));
+        _inspector.Children.Add(InfoRow("Формат кадра", $"{_scene.Width}×{_scene.Height} · фикс."));
+        _inspector.Children.Add(Hint("Разрешение выбирается один раз при создании проекта: ни в редакторе, ни при экспорте его нельзя изменить."));
         _inspector.Children.Add(ColorRow("Цвет фона", _scene.BackgroundGradient is null ? _scene.Background : "#0B1430", color =>
         {
             _scene.Background = color;
@@ -379,12 +521,35 @@ public sealed class EditorView : UserControl
                 ? new Gradient
                 {
                     Type = "linear", Angle = 120,
-                    Stops = { new MotionStudio.Model.GradientStop { C = "#131B36", O = 0 }, new MotionStudio.Model.GradientStop { C = "#080A12", O = 1 } },
+                    Stops =
+                    {
+                        new MotionStudio.Model.GradientStop { C = "#131B36", O = 0 },
+                        new MotionStudio.Model.GradientStop { C = "#080A12", O = 1 },
+                    },
                 }
                 : null;
             RefreshAll();
             Save();
         }));
+
+        _inspector.Children.Add(SectionTitle("3D"));
+        _inspector.Children.Add(Skin.GhostButton(
+            _scene.Layers.Any(l => l.Type == "camera3d") ? "Выбрать 3D камеру" : "Добавить 3D камеру",
+            Add3DCamera));
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*"), Margin = new Thickness(0, 6, 0, 0) };
+        var cube = Skin.GhostButton("Куб", () => AddLayer("cube"), 11);
+        var sphere = Skin.GhostButton("Сфера", () => AddLayer("sphere"), 11);
+        var plane = Skin.GhostButton("Плоскость", () => AddLayer("plane"), 11);
+        sphere.Margin = new Thickness(5, 0, 5, 0);
+        row.Children.Add(cube);
+        Grid.SetColumn(sphere, 1);
+        row.Children.Add(sphere);
+        Grid.SetColumn(plane, 2);
+        row.Children.Add(plane);
+        _inspector.Children.Add(row);
+
+        _inspector.Children.Add(SectionTitle("Медиа"));
+        _inspector.Children.Add(Hint("Звуки и картинки лежат в папке проекта и доступны слева, в блоке «Медиа проекта»."));
         _inspector.Children.Add(Hint("Выберите слой, чтобы править его свойства. Ключи ставятся кнопкой ◆ в текущей позиции плейхеда."));
     }
 
@@ -398,10 +563,62 @@ public sealed class EditorView : UserControl
             Save();
         }));
 
-        _inspector.Children.Add(NumericRow(layer, "x", "Позиция X", -_scene.Width, _scene.Width * 2.0));
-        _inspector.Children.Add(NumericRow(layer, "y", "Позиция Y", -_scene.Height, _scene.Height * 2.0));
+        switch (layer.Type)
+        {
+            case "audio":
+                BuildAudioInspector(layer);
+                break;
+            case "camera3d":
+                BuildCameraInspector(layer);
+                break;
+            case "image":
+                BuildImageInspector(layer);
+                break;
+            default:
+                BuildVisualInspector(layer);
+                break;
+        }
+
+        _inspector.Children.Add(SectionTitle("Анимация"));
+        _inspector.Children.Add(NumericRow(layer, "opacity", "Прозрачность", 0, 1, 2));
+        if (!Scene3D.Is3D(layer))
+        {
+            _inspector.Children.Add(NumericRow(layer, "rotation", "Поворот", -360, 360, 0, "°"));
+            _inspector.Children.Add(NumericRow(layer, "scaleX", "Масштаб X", 0, 4, 2));
+            _inspector.Children.Add(NumericRow(layer, "scaleY", "Масштаб Y", 0, 4, 2));
+        }
+        _inspector.Children.Add(NumericRow(layer, "glowSize", "Свечение", 0, 200, 0, " px"));
+
+        _inspector.Children.Add(SectionTitle("Тайминг"));
+        _inspector.Children.Add(TimingRow(layer));
+        _inspector.Children.Add(Hint("◆ добавляет или снимает ключ. При включённой дорожке изменение значения пишется в ключ."));
+        _inspector.Children.Add(Skin.GhostButton("Сбросить анимацию слоя", () =>
+        {
+            layer.Tracks.Clear();
+            RefreshAll();
+            Save();
+        }));
+    }
+
+    private void BuildVisualInspector(Layer layer)
+    {
         _inspector.Children.Add(NumericRow(layer, "w", "Ширина", 0, _scene.Width * 1.5));
         _inspector.Children.Add(NumericRow(layer, "h", "Высота", 0, _scene.Height * 1.5));
+
+        if (Scene3D.Is3D(layer))
+        {
+            _inspector.Children.Add(SectionTitle("3D"));
+            _inspector.Children.Add(NumericRow(layer, "x", "Позиция X", -_scene.Width, _scene.Width));
+            _inspector.Children.Add(NumericRow(layer, "y", "Позиция Y", -_scene.Height, _scene.Height));
+            _inspector.Children.Add(NumericRow(layer, "z", "Глубина Z", -4000, 4000));
+            _inspector.Children.Add(NumericRow(layer, "rx", "Поворот X", -180, 180, 0, "°"));
+            _inspector.Children.Add(NumericRow(layer, "ry", "Поворот Y", -180, 180, 0, "°"));
+            _inspector.Children.Add(NumericRow(layer, "rz", "Поворот Z", -180, 180, 0, "°"));
+            _inspector.Children.Add(NumericRow(layer, "scaleX", "Размер", 0.05, 4, 2));
+            _inspector.Children.Add(ColorRow("Заливка", layer.Fill ?? "#7C8BFF", color => { layer.Fill = color; RefreshAll(); Save(); }));
+            _inspector.Children.Add(Hint("3D-объект живёт в мировых координатах: 0,0 — центр кадра. Глубину Z и повороты можно анимировать ключами."));
+            return;
+        }
 
         switch (layer.Type)
         {
@@ -448,19 +665,129 @@ public sealed class EditorView : UserControl
                 _inspector.Children.Add(NumericRow(layer, "strokeWidth", "Толщина обводки", 0, 40, 1, " px"));
                 break;
         }
+    }
 
-        _inspector.Children.Add(SectionTitle("Анимация"));
-        _inspector.Children.Add(NumericRow(layer, "opacity", "Прозрачность", 0, 1, 2));
-        _inspector.Children.Add(NumericRow(layer, "rotation", "Поворот", -360, 360, 0, "°"));
-        _inspector.Children.Add(NumericRow(layer, "scaleX", "Масштаб X", 0, 4, 2));
-        _inspector.Children.Add(NumericRow(layer, "scaleY", "Масштаб Y", 0, 4, 2));
-        _inspector.Children.Add(Hint("◆ добавляет или снимает ключ. При включённой дорожке изменение значения пишется в ключ."));
-        _inspector.Children.Add(Skin.GhostButton("Сбросить анимацию слоя", () =>
+    private void BuildAudioInspector(Layer layer)
+    {
+        var asset = _scene.AssetFor(layer);
+        _inspector.Children.Add(Skin.GhostButton($"Файл: {asset?.Name ?? "не выбран"}",
+            () => _ = ImportAssetAsync("audio", asset is null ? layer : null)));
+        if (asset is not null)
         {
+            _inspector.Children.Add(Skin.GhostButton("▶ Открыть в проигрывателе", () => OpenInPlayer(asset)));
+        }
+        _inspector.Children.Add(NumericRow(layer, "volume", "Громкость", 0, 1, 2));
+        _inspector.Children.Add(NumericRow(layer, "fadeIn", "Плавное начало", 0, 5, 1, " c"));
+        _inspector.Children.Add(NumericRow(layer, "fadeOut", "Плавный конец", 0, 5, 1, " c"));
+        var (start, end) = _scene.AudioRange(layer);
+        _inspector.Children.Add(InfoRow("Звучит", $"{start:0.0} – {end:0.0} c"));
+        _inspector.Children.Add(Hint("Звук попадает в экспортированный MP4 вместе с видео (FFmpeg микширует все звуковые слои)."));
+    }
+
+    private void BuildImageInspector(Layer layer)
+    {
+        var asset = _scene.AssetFor(layer);
+        _inspector.Children.Add(Skin.GhostButton($"Картинка: {asset?.Name ?? "не выбрана"}",
+            () => _ = ImportAssetAsync("image", layer.AssetId is null ? layer : null)));
+        if (asset is not null)
+        {
+            _inspector.Children.Add(Skin.GhostButton("Подогнать под кадр", () =>
+            {
+                FitImage(layer, asset);
+                RefreshAll();
+                Save();
+            }));
+        }
+        _inspector.Children.Add(NumericRow(layer, "w", "Ширина", 20, _scene.Width * 1.5));
+        _inspector.Children.Add(NumericRow(layer, "h", "Высота", 20, _scene.Height * 1.5));
+        _inspector.Children.Add(NumericRow(layer, "radius", "Скругление", 0, 400, 0, " px"));
+    }
+
+    private void BuildCameraInspector(Layer layer)
+    {
+        _inspector.Children.Add(Hint("Камера определяет, откуда видно 3D-объекты. Двигайте её и вращайте — или анимируйте ключами."));
+        _inspector.Children.Add(NumericRow(layer, "x", "Позиция X", -4000, 4000));
+        _inspector.Children.Add(NumericRow(layer, "y", "Позиция Y", -4000, 4000));
+        _inspector.Children.Add(NumericRow(layer, "z", "Позиция Z", -6000, 6000));
+        _inspector.Children.Add(NumericRow(layer, "rx", "Поворот X", -180, 180, 0, "°"));
+        _inspector.Children.Add(NumericRow(layer, "ry", "Поворот Y", -180, 180, 0, "°"));
+        _inspector.Children.Add(NumericRow(layer, "rz", "Поворот Z", -180, 180, 0, "°"));
+        _inspector.Children.Add(NumericRow(layer, "fov", "Угол обзора", 12, 120, 0, "°"));
+        _inspector.Children.Add(Skin.GhostButton("Сбросить камеру", () =>
+        {
+            layer.X = 0;
+            layer.Y = 0;
+            layer.Z = -Math.Max(_scene.Width, _scene.Height) * 1.3;
+            layer.Rx = 0;
+            layer.Ry = 0;
+            layer.Rz = 0;
+            layer.Fov = 55;
             layer.Tracks.Clear();
             RefreshAll();
             Save();
         }));
+        _inspector.Children.Add(Skin.GhostButton("Добавить 3D куб", () => AddLayer("cube")));
+    }
+
+    private Control TimingRow(Layer layer)
+    {
+        var inBox = new TextBox
+        {
+            Text = layer.InTime.ToString("0.0", CultureInfo.InvariantCulture),
+            Width = 64,
+            Padding = new Thickness(6, 3),
+        };
+        var outBox = new TextBox
+        {
+            Text = layer.OutTime?.ToString("0.0", CultureInfo.InvariantCulture) ?? "",
+            Width = 64,
+            Padding = new Thickness(6, 3),
+            Watermark = "конец",
+        };
+        void Apply()
+        {
+            if (double.TryParse(inBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var startValue))
+            {
+                layer.InTime = Math.Max(0, startValue);
+            }
+            layer.OutTime = double.TryParse(outBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var endValue)
+                ? endValue
+                : null;
+            Save();
+            RefreshAll();
+        }
+        inBox.LostFocus += (_, _) => Apply();
+        outBox.LostFocus += (_, _) => Apply();
+
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto"), Margin = new Thickness(0, 4, 0, 0) };
+        row.Children.Add(Skin.Text("с", 10.5, Skin.MutedBrush));
+        Grid.SetColumn(inBox, 1);
+        inBox.Margin = new Thickness(5, 0, 10, 0);
+        row.Children.Add(inBox);
+        Grid.SetColumn(outBox, 2);
+        outBox.HorizontalAlignment = HorizontalAlignment.Right;
+        row.Children.Add(outBox);
+        var endLabel = Skin.Text("по", 10.5, Skin.MutedBrush);
+        Grid.SetColumn(endLabel, 3);
+        row.Children.Add(endLabel);
+        return row;
+    }
+
+    private void FitImage(Layer layer, Asset asset)
+    {
+        var aspect = asset is { Width: > 0, Height: > 0 } ? asset.Width / (double)asset.Height : 16.0 / 9.0;
+        var boxWidth = _scene.Width * 0.6;
+        var boxHeight = _scene.Height * 0.6;
+        if (boxWidth / aspect <= boxHeight)
+        {
+            layer.W = boxWidth;
+            layer.H = boxWidth / aspect;
+        }
+        else
+        {
+            layer.H = boxHeight;
+            layer.W = boxHeight * aspect;
+        }
     }
 
     /* ------------------------------------------------------------- row pieces */
@@ -468,6 +795,27 @@ public sealed class EditorView : UserControl
     private Control SectionTitle(string text) => Skin.Text(text, 12.5, bold: true).Also(t => t.Margin = new Thickness(0, 12, 0, 4));
 
     private Control Hint(string text) => Skin.Text(text, 10.5, Skin.MutedBrush, wrap: true).Also(t => t.Margin = new Thickness(0, 8, 0, 0));
+
+    private Control InfoRow(string label, string value) => new Button
+    {
+        Background = new SolidColorBrush(Skin.Surface),
+        BorderBrush = Skin.LineBrush,
+        BorderThickness = new Thickness(1),
+        CornerRadius = new CornerRadius(10),
+        Padding = new Thickness(10, 7),
+        Margin = new Thickness(0, 4, 0, 0),
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+        HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        Content = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            Children =
+            {
+                Skin.Text(label, 11.5, Skin.MutedBrush),
+                Skin.Text(value, 11.5, Skin.AccentBrush, bold: true).Also(t => Grid.SetColumn(t, 1)),
+            },
+        },
+    }.Also(button => button.Click += (_, _) => Flash($"{label}: {value}"));
 
     private Control NumericRow(Layer layer, string prop, string label, double min, double max, int decimals = 0, string unit = "")
     {
@@ -658,23 +1006,79 @@ public sealed class EditorView : UserControl
         var layer = _scene.FindLayer(_selectedId);
         if (layer is null) return;
         var animated = layer.AnimatedProps().ToList();
-        var props = animated.Count > 0 ? animated : new List<string> { "x", "y", "opacity" };
+        var transform = Scene3D.Is3D(layer)
+            ? new List<string> { "x", "y", "z", "rx", "ry", "rz" }
+            : new List<string> { "x", "y", "scaleX", "scaleY", "opacity", "rotation" };
+        var props = animated.Count > 0 ? animated : transform.Take(3).ToList();
         foreach (var prop in props) layer.SetKeyframe(prop, _time, layer.Num(prop, _time), "easeInOut");
         Save();
         RefreshAll();
     }
 
-    private void AddLayer()
+    private void AddLayer(string type)
     {
-        var types = new[] { "text", "rect", "circle", "line", "triangle", "particles" };
-        var index = Array.IndexOf(types, "text");
-        var layer = Layer.Create(types[index]);
-        layer.X = _scene.Width / 2;
-        layer.Y = _scene.Height / 2;
+        var layer = Layer.Create(type);
+        if (!Scene3D.Is3D(layer))
+        {
+            layer.X = _scene.Width / 2.0;
+            layer.Y = _scene.Height / 2.0;
+        }
+        if (type == "particles")
+        {
+            layer.W = _scene.Width;
+            layer.H = _scene.Height;
+            layer.Seed = Random.Shared.Next(1, 999);
+        }
+        if (type == "image")
+        {
+            layer.W = _scene.Width * 0.55;
+            layer.H = _scene.Height * 0.55;
+        }
         _scene.Add(layer);
         _selectedId = layer.Id;
         RefreshAll();
         Save();
+        if (type == "image") _ = ImportAssetAsync("image", layer);
+    }
+
+    private void Add3DCamera()
+    {
+        var existing = _scene.Layers.FirstOrDefault(l => l.Type == "camera3d");
+        if (existing is not null)
+        {
+            SelectLayer(existing.Id);
+            Flash("В сцене уже есть 3D камера");
+            return;
+        }
+        var camera = Layer.Create("camera3d");
+        camera.Z = -Math.Max(_scene.Width, _scene.Height) * 1.3;
+        _scene.Add(camera);
+        _selectedId = camera.Id;
+        RefreshAll();
+        Save();
+        Flash("3D камера добавлена");
+    }
+
+    private void MoveLayer(Layer layer, int delta)
+    {
+        var siblings = new List<(int Index, Layer Item)>();
+        for (var i = 0; i < _scene.Layers.Count; i++)
+        {
+            if (_scene.Layers[i].ParentId == layer.ParentId) siblings.Add((i, _scene.Layers[i]));
+        }
+        var position = siblings.FindIndex(entry => entry.Item.Id == layer.Id);
+        if (position < 0) return;
+        var target = position + delta;
+        if (target < 0 || target >= siblings.Count)
+        {
+            Flash(delta > 0 ? "Слой уже сверху" : "Слой уже снизу");
+            return;
+        }
+        var otherIndex = siblings[target].Index;
+        var ownIndex = siblings[position].Index;
+        (_scene.Layers[ownIndex], _scene.Layers[otherIndex]) = (_scene.Layers[otherIndex], _scene.Layers[ownIndex]);
+        Save();
+        RefreshAll();
     }
 
     private void DuplicateLayer()
@@ -684,8 +1088,12 @@ public sealed class EditorView : UserControl
         var copy = source.DeepCopy();
         copy.Id = Layer.NewId();
         copy.Name = source.Name + " copy";
-        copy.X += 24;
-        copy.Y += 24;
+        if (Scene3D.Is3D(copy)) copy.X += 80;
+        else
+        {
+            copy.X += 24;
+            copy.Y += 24;
+        }
         _scene.Layers.Add(copy);
         _selectedId = copy.Id;
         RefreshAll();
@@ -727,6 +1135,7 @@ public sealed class EditorView : UserControl
         foreach (var (layer, depth) in _scene.OrderedLayers())
         {
             var times = layer.Tracks.Values.SelectMany(list => list.Select(k => k.T)).Distinct().OrderBy(t => t).ToList();
+            var span = layer.Type == "audio" ? _scene.AudioRange(layer) : ((double, double)?)null;
             rows.Add(new TimelineRow
             {
                 Label = layer.Name,
@@ -734,6 +1143,7 @@ public sealed class EditorView : UserControl
                 Keyframes = times,
                 Depth = depth,
                 Color = Skin.Accent,
+                Span = span,
             });
             if (layer.Id != _selectedId) continue;
             foreach (var prop in layer.AnimatedProps().OrderBy(p => p))
@@ -753,6 +1163,320 @@ public sealed class EditorView : UserControl
         _timeline.Height = 26 + rows.Count * 30;
         _timeline.InvalidateVisual();
     }
+
+    /* ---------------------------------------------------------------- media */
+
+    private async Task ImportAssetAsync(string kind, Layer? pending = null)
+    {
+        var top = TopLevel.GetTopLevel(this);
+        if (top is null) return;
+        var filter = kind == "audio"
+            ? new[] { new FilePickerFileType("Звук") { Patterns = new[] { "*.mp3", "*.wav", "*.m4a", "*.aac", "*.ogg", "*.flac" } } }
+            : new[] { new FilePickerFileType("Картинка") { Patterns = new[] { "*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp", "*.gif" } } };
+        var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = kind == "audio" ? "Добавить звук в проект" : "Добавить картинку в проект",
+            AllowMultiple = false,
+            FileTypeFilter = filter,
+        });
+        if (files.Count == 0) return;
+        var path = files[0].TryGetLocalPath();
+        if (path is null) return;
+        var asset = _store.ImportAsset(_scene, path, kind);
+        if (asset is null)
+        {
+            Flash("Не удалось добавить файл");
+            return;
+        }
+        if (pending is not null && pending.Type == "image" && pending.AssetId is null)
+        {
+            pending.AssetId = asset.Id;
+            FitImage(pending, asset);
+        }
+        else if (pending is not null && pending.Type == "audio" && pending.AssetId is null)
+        {
+            pending.AssetId = asset.Id;
+            if (string.IsNullOrWhiteSpace(pending.Name) || pending.Name == "Audio") pending.Name = asset.Name;
+            var length = asset.Duration > 0.05 ? asset.Duration : _scene.Duration - pending.InTime;
+            _scene.Duration = Math.Min(600, pending.InTime + length);
+            pending.OutTime = Math.Min(_scene.Duration, pending.InTime + length);
+        }
+        else
+        {
+            AddAssetLayer(asset);
+        }
+        Save();
+        RefreshAll();
+        Flash($"Добавлено: {asset.Name}");
+    }
+
+    private void AddAssetLayer(Asset asset)
+    {
+        if (asset.Kind == "audio")
+        {
+            var layer = Layer.Create("audio");
+            layer.Name = asset.Name.Length > 24 ? asset.Name[..24] : asset.Name;
+            layer.AssetId = asset.Id;
+            layer.InTime = Math.Min(_time, _scene.Duration);
+            var length = asset.Duration > 0.05 ? asset.Duration : _scene.Duration - layer.InTime;
+            var end = Math.Min(_scene.Duration, layer.InTime + length);
+            if (end <= layer.InTime + 0.1 && asset.Duration > 0.05)
+            {
+                _scene.Duration = Math.Min(600, layer.InTime + asset.Duration);
+                end = layer.InTime + asset.Duration;
+            }
+            layer.OutTime = end;
+            _scene.Add(layer);
+            _selectedId = layer.Id;
+        }
+        else
+        {
+            var layer = Layer.Create("image");
+            layer.Name = asset.Name.Length > 24 ? asset.Name[..24] : asset.Name;
+            layer.AssetId = asset.Id;
+            layer.X = _scene.Width / 2.0;
+            layer.Y = _scene.Height / 2.0;
+            FitImage(layer, asset);
+            _scene.Add(layer);
+            _selectedId = layer.Id;
+        }
+        RefreshAll();
+        Save();
+    }
+
+    private void OpenInPlayer(Asset asset)
+    {
+        var path = MediaStore.PathFor(_scene, asset);
+        if (path is null)
+        {
+            Flash("Файл не найден");
+            return;
+        }
+        try
+        {
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+        }
+        catch
+        {
+            Flash(path);
+        }
+    }
+
+    private async Task RemoveAssetAsync(Asset asset)
+    {
+        var used = _scene.Layers.Count(l => l.AssetId == asset.Id);
+        var message = used > 0
+            ? $"«{asset.Name}» будет удалён вместе с {used} слоями, которые его используют."
+            : $"«{asset.Name}» будет удалён из папки проекта.";
+        if (!await ConfirmAsync("Удалить файл?", message)) return;
+        _store.RemoveAsset(_scene, asset);
+        RefreshAll();
+    }
+
+    private async Task<bool> ConfirmAsync(string title, string message)
+    {
+        var owner = TopLevel.GetTopLevel(this) as Window;
+        if (owner is null) return false;
+        var dialog = new Window
+        {
+            Title = title,
+            Width = 440,
+            Height = 210,
+            CanResize = false,
+            Background = new SolidColorBrush(Skin.Bg),
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+        };
+        var panel = new StackPanel { Margin = new Thickness(22), Spacing = 14 };
+        panel.Children.Add(Skin.Text(message, 12.5, wrap: true));
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        buttons.Children.Add(Skin.PrimaryButton("Удалить", () => dialog.Close(true)));
+        buttons.Children.Add(Skin.GhostButton("Отмена", () => dialog.Close(false)));
+        panel.Children.Add(buttons);
+        dialog.Content = panel;
+        return await dialog.ShowDialog<bool>(owner);
+    }
+
+    /* ----------------------------------------------------------- add dialog */
+
+    private static readonly (string Type, string Title, string Subtitle)[] AddTypes =
+    {
+        ("text", "Текст", "заголовок или подпись"),
+        ("rect", "Прямоугольник", "фигура"),
+        ("circle", "Круг", "фигура"),
+        ("line", "Линия", "фигура"),
+        ("triangle", "Треугольник", "фигура"),
+        ("particles", "Частицы", "фон"),
+        ("cube", "3D куб", "3D объект"),
+        ("sphere", "3D сфера", "3D объект"),
+        ("plane", "3D плоскость", "пол или стена"),
+        ("camera3d", "3D камера", "двигать и вращать"),
+        ("image", "Картинка", "из папки проекта"),
+        ("audio", "Звук", "из папки проекта"),
+    };
+
+    private async Task ShowAddLayerAsync()
+    {
+        var owner = TopLevel.GetTopLevel(this) as Window;
+        if (owner is null) return;
+        var dialog = new Window
+        {
+            Title = "Что добавить?",
+            Width = 660,
+            Height = 560,
+            CanResize = false,
+            Background = new SolidColorBrush(Skin.Bg),
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+        };
+        var tiles = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(14) };
+        foreach (var (type, title, subtitle) in AddTypes)
+        {
+            tiles.Children.Add(AddTile(type, title, subtitle, () =>
+            {
+                dialog.Close();
+                switch (type)
+                {
+                    case "camera3d":
+                        Add3DCamera();
+                        break;
+                    case "image":
+                        _ = ImportAssetAsync("image", null);
+                        break;
+                    case "audio":
+                        _ = ImportAssetAsync("audio", null);
+                        break;
+                    default:
+                        AddLayer(type);
+                        break;
+                }
+            }));
+        }
+        dialog.Content = new ScrollViewer { Content = tiles };
+        await dialog.ShowDialog(owner);
+    }
+
+    private Control AddTile(string type, string title, string subtitle, Action click)
+    {
+        var preview = new Border
+        {
+            Height = 74,
+            CornerRadius = new CornerRadius(10),
+            ClipToBounds = true,
+            Background = new SolidColorBrush(Color.Parse("#07090E")),
+        };
+        var bitmap = PreviewFor(type);
+        if (bitmap is not null)
+        {
+            preview.Child = new Image { Source = bitmap, Stretch = Stretch.UniformToFill };
+        }
+        else
+        {
+            preview.Child = Skin.Text(type is "audio" ? "♪" : "◉", 26, Skin.AccentBrush, align: TextAlignment.Center);
+        }
+
+        var column = new StackPanel { Spacing = 2 };
+        column.Children.Add(preview);
+        column.Children.Add(Skin.Text(title, 12, Skin.TextBrush, bold: true).Also(t => t.Margin = new Thickness(0, 7, 0, 0)));
+        column.Children.Add(Skin.Text(subtitle, 9.5, Skin.MutedBrush, wrap: true));
+
+        var button = new Button
+        {
+            Content = column,
+            Background = new SolidColorBrush(Skin.Surface),
+            BorderBrush = Skin.LineBrush,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(7),
+            Width = 148,
+            Margin = new Thickness(0, 0, 8, 8),
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        };
+        button.Click += (_, _) => click();
+        return button;
+    }
+
+    /// <summary>Small rendered picture for the add dialog, drawn with the real painter.</summary>
+    private Bitmap? PreviewFor(string type)
+    {
+        if (type == "audio") return null;
+        var mini = Scene.Create("preview", 320, 180, 1, 30);
+        mini.Background = "#07090E";
+        if (type == "camera3d")
+        {
+            var camera = Layer.Create("camera3d");
+            camera.Z = -700;
+            mini.Add(camera);
+            var cube = Layer.Create("cube");
+            cube.W = 150;
+            cube.Ry = 30;
+            cube.Rx = -15;
+            mini.Add(cube);
+            return Thumbnails.Render(mini, 140, 80);
+        }
+        var layer = Layer.Create(type);
+        layer.X = 160;
+        layer.Y = 90;
+        switch (type)
+        {
+            case "text":
+                layer.Text = "Aa";
+                layer.FontSize = 62;
+                layer.W = 200;
+                layer.H = 80;
+                break;
+            case "line":
+                layer.W = 200;
+                layer.StrokeWidth = 6;
+                break;
+            case "particles":
+                layer.W = 320;
+                layer.H = 180;
+                layer.Count = 70;
+                layer.Size = 3;
+                break;
+            case "cube":
+                layer.W = 110;
+                layer.Rx = -18;
+                layer.Ry = 32;
+                break;
+            case "sphere":
+                layer.W = 120;
+                layer.Ry = 25;
+                break;
+            case "plane":
+                layer.W = 200;
+                layer.H = 120;
+                layer.Rx = -40;
+                layer.Ry = 20;
+                layer.Fill = "#3B4C7A";
+                break;
+            case "image":
+                layer.W = 210;
+                layer.H = 118;
+                break;
+            case "triangle":
+                layer.W = 120;
+                layer.H = 120;
+                break;
+            case "circle":
+                layer.W = 110;
+                layer.H = 110;
+                break;
+            case "rect":
+                layer.W = 180;
+                layer.H = 110;
+                layer.Radius = 20;
+                break;
+        }
+        mini.Add(layer);
+        if (Scene3D.Is3D(layer))
+        {
+            layer.X = 0;
+            layer.Y = 0;
+        }
+        return Thumbnails.Render(mini, 140, 80);
+    }
+
+    /* -------------------------------------------------------------- playback */
 
     private void Tick()
     {
@@ -807,11 +1531,19 @@ public sealed class EditorView : UserControl
     {
         var minutes = (int)(value / 60);
         var seconds = value - minutes * 60;
-        return string.Format("{0:00}:{1:00.0}", minutes, seconds);
+        return string.Format(CultureInfo.InvariantCulture, "{0:00}:{1:00.0}", minutes, seconds);
     }
 
     private static string Format(double value, int decimals) =>
-        decimals <= 0 ? Math.Round(value).ToString("0") : value.ToString("F" + decimals);
+        decimals <= 0 ? Math.Round(value).ToString("0", CultureInfo.InvariantCulture) : value.ToString("F" + decimals, CultureInfo.InvariantCulture);
+
+    private static string MetaFor(Layer layer) => layer.Type switch
+    {
+        "audio" => "звук",
+        "image" => "картинка",
+        "camera3d" => "3D камера",
+        _ => Scene3D.Is3D(layer) ? $"3D · {layer.Type}" : layer.Type,
+    };
 
     private static string GlyphFor(Layer layer) => layer.Type switch
     {
@@ -821,6 +1553,12 @@ public sealed class EditorView : UserControl
         "triangle" => "▲",
         "particles" => "✦",
         "group" => "▤",
+        "image" => "▣",
+        "audio" => "♪",
+        "cube" => "◧",
+        "sphere" => "◍",
+        "plane" => "▱",
+        "camera3d" => "◉",
         _ => "▭",
     };
 
@@ -845,7 +1583,9 @@ public sealed class EditorView : UserControl
         _subtitle.Text = message;
         DispatcherTimer.RunOnce(() =>
         {
-            _subtitle.Text = $"{_scene.Layers.Count} слоёв · {_scene.Width}×{_scene.Height} · {_scene.Fps} fps · {_scene.Duration:0.#} c";
+            var media = _scene.Assets.Count == 0 ? "" : $" · {_scene.Assets.Count} файлов";
+            var threeD = Scene3D.Has3D(_scene) ? " · 3D" : "";
+            _subtitle.Text = $"{_scene.Layers.Count} слоёв · {_scene.Width}×{_scene.Height} · {_scene.Fps} fps · {_scene.Duration:0.#} c{media}{threeD}";
         }, TimeSpan.FromSeconds(2));
     }
 

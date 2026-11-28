@@ -10,6 +10,7 @@ import android.view.MotionEvent
 import android.view.View
 import com.motionstudio.app.model.Layer
 import com.motionstudio.app.model.Scene
+import com.motionstudio.app.render.Scene3D
 import com.motionstudio.app.render.SceneRenderer
 import kotlin.math.abs
 import kotlin.math.min
@@ -81,10 +82,23 @@ class StageView(context: Context, attrs: AttributeSet? = null) : View(context, a
 
         val selected = current.findLayer(selectedId) ?: return
         if (!selected.visibleAt(time)) return
-        val left = offsetX + (selected.num("x", time) - abs(selected.num("w", time)) / 2f) * fit
-        val top = offsetY + (selected.num("y", time) - abs(selected.num("h", time)) / 2f) * fit
-        val right = offsetX + (selected.num("x", time) + abs(selected.num("w", time)) / 2f) * fit
-        val bottom = offsetY + (selected.num("y", time) + abs(selected.num("h", time)) / 2f) * fit
+        if (selected.type == "audio") return
+        val bounds = if (Scene3D.is3D(selected)) Scene3D.bounds(current, selected, time) else null
+        val left: Float
+        val top: Float
+        val right: Float
+        val bottom: Float
+        if (bounds != null) {
+            left = offsetX + bounds.left * fit
+            top = offsetY + bounds.top * fit
+            right = offsetX + bounds.right * fit
+            bottom = offsetY + bounds.bottom * fit
+        } else {
+            left = offsetX + (selected.num("x", time) - abs(selected.num("w", time)) / 2f) * fit
+            top = offsetY + (selected.num("y", time) - abs(selected.num("h", time)) / 2f) * fit
+            right = offsetX + (selected.num("x", time) + abs(selected.num("w", time)) / 2f) * fit
+            bottom = offsetY + (selected.num("y", time) + abs(selected.num("h", time)) / 2f) * fit
+        }
         canvas.drawRect(left, top, right, bottom, border)
         val r = 5f
         listOf(left to top, right to top, left to bottom, right to bottom).forEach { (x, y) ->
@@ -111,8 +125,14 @@ class StageView(context: Context, attrs: AttributeSet? = null) : View(context, a
             }
             MotionEvent.ACTION_MOVE -> {
                 val layer = dragging ?: return true
-                val dx = sx - dragStartX
-                val dy = sy - dragStartY
+                // World units per screen pixel: 3D objects live in another space.
+                val factor = if (Scene3D.is3D(layer)) {
+                    1f / Scene3D.screenScale(current, layer, time).coerceAtLeast(0.0001f)
+                } else {
+                    1f
+                }
+                val dx = (sx - dragStartX) * factor
+                val dy = (sy - dragStartY) * factor
                 layer.applyProp("x", time, layerStartX + dx)
                 layer.applyProp("y", time, layerStartY + dy)
                 onLayerDragged?.invoke(layer)
@@ -133,6 +153,12 @@ class StageView(context: Context, attrs: AttributeSet? = null) : View(context, a
             val layer = candidates[index].first
             if (!layer.visibleAt(time)) continue
             if (layer.type == "group" || layer.type == "particles") continue
+            if (layer.type == "audio" || layer.type == "camera3d") continue
+            if (Scene3D.is3D(layer)) {
+                val box = Scene3D.bounds(scene, layer, time) ?: continue
+                if (box.contains(x, y)) return layer
+                continue
+            }
             val w = abs(layer.num("w", time)).coerceAtLeast(40f)
             val h = abs(layer.num("h", time)).coerceAtLeast(layer.num("fontSize", time))
             val cx = layer.num("x", time)

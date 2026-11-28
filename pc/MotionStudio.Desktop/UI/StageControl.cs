@@ -62,11 +62,25 @@ public sealed class StageControl : Control
 
         var selected = scene.FindLayer(SelectedId);
         if (selected is null || !selected.VisibleAt(Time)) return;
-        var w = Math.Abs(selected.Num("w", Time));
-        var h = Math.Abs(selected.Num("h", Time));
-        var left = _offsetX + (selected.Num("x", Time) - w / 2) * _scale;
-        var top = _offsetY + (selected.Num("y", Time) - h / 2) * _scale;
-        var selection = new Rect(left, top, Math.Max(4, w * _scale), Math.Max(4, h * _scale));
+        if (selected.Type == "audio") return;
+        Rect selection;
+        var threeD = Scene3D.Bounds(scene, selected, Time);
+        if (threeD is { } box)
+        {
+            selection = new Rect(
+                _offsetX + box.X * _scale,
+                _offsetY + box.Y * _scale,
+                Math.Max(4, box.Width * _scale),
+                Math.Max(4, box.Height * _scale));
+        }
+        else
+        {
+            var w = Math.Abs(selected.Num("w", Time));
+            var h = Math.Abs(selected.Num("h", Time));
+            var left = _offsetX + (selected.Num("x", Time) - w / 2) * _scale;
+            var top = _offsetY + (selected.Num("y", Time) - h / 2) * _scale;
+            selection = new Rect(left, top, Math.Max(4, w * _scale), Math.Max(4, h * _scale));
+        }
         context.DrawRectangle(null, _selectionPen, selection);
         foreach (var point in new[]
                  {
@@ -100,8 +114,12 @@ public sealed class StageControl : Control
         if (_dragLayer is null || e.GetCurrentPoint(this).Properties.IsLeftButtonPressed == false) return;
         var point = e.GetPosition(this);
         var scenePoint = new Point((point.X - _offsetX) / _scale, (point.Y - _offsetY) / _scale);
-        _dragLayer.ApplyProp("x", Time, _startX + scenePoint.X - _dragStart.X);
-        _dragLayer.ApplyProp("y", Time, _startY + scenePoint.Y - _dragStart.Y);
+        // World units per screen pixel: 3D objects live in another space.
+        var factor = Scene3D.Is3D(_dragLayer) && Scene is { } scene
+            ? 1.0 / Math.Max(0.0001, Scene3D.ScreenScale(scene, _dragLayer, Time))
+            : 1.0;
+        _dragLayer.ApplyProp("x", Time, _startX + (scenePoint.X - _dragStart.X) * factor);
+        _dragLayer.ApplyProp("y", Time, _startY + (scenePoint.Y - _dragStart.Y) * factor);
         LayerDragged?.Invoke(_dragLayer);
         InvalidateVisual();
     }
@@ -120,6 +138,12 @@ public sealed class StageControl : Control
             var layer = ordered[i].Layer;
             if (!layer.VisibleAt(Time)) continue;
             if (layer.Type is "group" or "particles") continue;
+            if (layer.Type is "audio" or "camera3d") continue;
+            if (Scene3D.Is3D(layer))
+            {
+                if (Scene3D.Bounds(scene, layer, Time) is { } box && box.Contains(point)) return layer;
+                continue;
+            }
             var w = Math.Max(40, Math.Abs(layer.Num("w", Time)));
             var h = Math.Max(Math.Abs(layer.Num("h", Time)), layer.Num("fontSize", Time));
             var x = layer.Num("x", Time);

@@ -234,6 +234,23 @@ public sealed class Layer
     public double ParticleSpeed { get; set; } = 40;
     public string ParticleShape { get; set; } = "circle";
 
+    /* --- media ---------------------------------------------------------- */
+
+    /// <summary>Asset of the project media folder used by "image" and "audio" layers.</summary>
+    public string? AssetId { get; set; }
+    public double Volume { get; set; } = 1;
+    public double FadeIn { get; set; }
+    public double FadeOut { get; set; }
+
+    /* --- 3D -------------------------------------------------------------- */
+
+    /// <summary>World Z for 3D objects and the camera; 0 for flat layers.</summary>
+    public double Z { get; set; }
+    public double Rx { get; set; }
+    public double Ry { get; set; }
+    public double Rz { get; set; }
+    public double Fov { get; set; } = 55;
+
     public double TrimEnd { get; set; } = 1;
     public bool Visible { get; set; } = true;
     public double InTime { get; set; }
@@ -264,6 +281,14 @@ public sealed class Layer
         "glowSize" => GlowSize,
         "trimEnd" => TrimEnd,
         "particleSpeed" => ParticleSpeed,
+        "z" => Z,
+        "rx" => Rx,
+        "ry" => Ry,
+        "rz" => Rz,
+        "fov" => Fov,
+        "volume" => Volume,
+        "fadeIn" => FadeIn,
+        "fadeOut" => FadeOut,
         _ => 0,
     };
 
@@ -404,6 +429,14 @@ public sealed class Layer
             case "glowSize": GlowSize = value; break;
             case "trimEnd": TrimEnd = value; break;
             case "particleSpeed": ParticleSpeed = value; break;
+            case "z": Z = value; break;
+            case "rx": Rx = value; break;
+            case "ry": Ry = value; break;
+            case "rz": Rz = value; break;
+            case "fov": Fov = value; break;
+            case "volume": Volume = value; break;
+            case "fadeIn": FadeIn = value; break;
+            case "fadeOut": FadeOut = value; break;
         }
     }
 
@@ -465,6 +498,15 @@ public sealed class Layer
             ["size"] = Size,
             ["particleSpeed"] = ParticleSpeed,
             ["shape"] = ParticleShape,
+            ["assetId"] = AssetId,
+            ["volume"] = Volume,
+            ["fadeIn"] = FadeIn,
+            ["fadeOut"] = FadeOut,
+            ["z"] = Z,
+            ["rx"] = Rx,
+            ["ry"] = Ry,
+            ["rz"] = Rz,
+            ["fov"] = Fov,
             ["trimEnd"] = TrimEnd,
             ["visible"] = Visible,
             ["inTime"] = InTime,
@@ -514,6 +556,15 @@ public sealed class Layer
             Size = GetDouble(obj, "size", 4),
             ParticleSpeed = GetDouble(obj, "particleSpeed", 40),
             ParticleShape = GetString(obj, "shape") ?? "circle",
+            AssetId = GetString(obj, "assetId"),
+            Volume = GetDouble(obj, "volume", 1),
+            FadeIn = GetDouble(obj, "fadeIn"),
+            FadeOut = GetDouble(obj, "fadeOut"),
+            Z = GetDouble(obj, "z"),
+            Rx = GetDouble(obj, "rx"),
+            Ry = GetDouble(obj, "ry"),
+            Rz = GetDouble(obj, "rz"),
+            Fov = GetDouble(obj, "fov", 55),
             TrimEnd = GetDouble(obj, "trimEnd", 1),
             Visible = obj["visible"]?.GetValue<bool>() ?? true,
             InTime = GetDouble(obj, "inTime"),
@@ -570,6 +621,12 @@ public sealed class Layer
                 "particles" => "Particles",
                 "group" => "Group",
                 "rect" => "Rectangle",
+                "image" => "Image",
+                "audio" => "Audio",
+                "cube" => "Cube 3D",
+                "sphere" => "Sphere 3D",
+                "plane" => "Plane 3D",
+                "camera3d" => "Camera 3D",
                 _ => type,
             },
         };
@@ -607,6 +664,35 @@ public sealed class Layer
                 layer.W = 0;
                 layer.H = 0;
                 break;
+            case "image":
+                layer.Fill = null;
+                layer.W = 800;
+                layer.H = 450;
+                break;
+            case "audio":
+                layer.Fill = null;
+                layer.Stroke = null;
+                layer.W = 0;
+                layer.H = 0;
+                break;
+            case "cube":
+            case "sphere":
+                layer.Fill = "#7C8BFF";
+                layer.W = 400;
+                layer.H = 400;
+                break;
+            case "plane":
+                layer.Fill = "#2A3550";
+                layer.W = 900;
+                layer.H = 540;
+                break;
+            case "camera3d":
+                layer.Fill = null;
+                layer.W = 0;
+                layer.H = 0;
+                layer.Z = -1400;
+                layer.Fov = 55;
+                break;
         }
         return layer;
     }
@@ -620,6 +706,43 @@ public sealed class Layer
         obj[key] is JsonValue value && value.TryGetValue<double>(out var number) ? number : fallback;
 }
 
+/// <summary>
+/// One file of the project media folder. <see cref="File"/> is a name inside the
+/// project media directory, so a project folder is self-contained.
+/// </summary>
+public sealed class Asset
+{
+    public string Id { get; set; } = "A" + Guid.NewGuid().ToString("N")[..8];
+    public string Name { get; set; } = "asset";
+    public string Kind { get; set; } = "audio";
+    public string File { get; set; } = "";
+    public double Duration { get; set; }
+    public int Width { get; set; }
+    public int Height { get; set; }
+
+    public JsonObject ToJson() => new()
+    {
+        ["id"] = Id,
+        ["name"] = Name,
+        ["kind"] = Kind,
+        ["file"] = File,
+        ["duration"] = Duration,
+        ["width"] = Width,
+        ["height"] = Height,
+    };
+
+    public static Asset FromJson(JsonObject obj) => new()
+    {
+        Id = Layer.GetString(obj, "id") ?? "A" + Guid.NewGuid().ToString("N")[..8],
+        Name = Layer.GetString(obj, "name") ?? "asset",
+        Kind = Layer.GetString(obj, "kind") ?? "audio",
+        File = Layer.GetString(obj, "file") ?? "",
+        Duration = Layer.GetDouble(obj, "duration"),
+        Width = (int)Layer.GetDouble(obj, "width"),
+        Height = (int)Layer.GetDouble(obj, "height"),
+    };
+}
+
 public sealed class Scene
 {
     public string Id { get; set; } = "S" + Guid.NewGuid().ToString("N")[..8];
@@ -631,8 +754,29 @@ public sealed class Scene
     public string Background { get; set; } = "#080A12";
     public Gradient? BackgroundGradient { get; set; }
     public List<Layer> Layers { get; set; } = new();
+    public List<Asset> Assets { get; set; } = new();
 
     public Layer? FindLayer(string? id) => Layers.FirstOrDefault(l => l.Id == id);
+
+    public Asset? FindAsset(string? id) => Assets.FirstOrDefault(a => a.Id == id);
+
+    public Asset? AssetFor(Layer layer) => FindAsset(layer.AssetId);
+
+    public Asset AddAsset(Asset asset)
+    {
+        Assets.Add(asset);
+        return asset;
+    }
+
+    /// <summary>Where an audio layer plays on the timeline.</summary>
+    public (double Start, double End) AudioRange(Layer layer)
+    {
+        var asset = AssetFor(layer);
+        var length = asset is { Duration: > 0.05 } ? asset.Duration : Duration - layer.InTime;
+        var start = layer.InTime;
+        var end = layer.OutTime ?? (start + length);
+        return (start, Math.Min(end, Duration));
+    }
 
     public Layer Add(Layer layer)
     {
@@ -679,6 +823,7 @@ public sealed class Scene
             ["fps"] = Fps,
             ["background"] = Background,
             ["backgroundGradient"] = BackgroundGradient?.ToJson(),
+            ["assets"] = new JsonArray(Assets.Select(a => (JsonNode)a.ToJson()).ToArray()),
             ["layers"] = layers,
         };
     }
@@ -703,6 +848,13 @@ public sealed class Scene
             Background = Layer.GetString(obj, "background") ?? "#080A12",
             BackgroundGradient = Gradient.FromJson(obj["backgroundGradient"]),
         };
+        if (obj["assets"] is JsonArray assets)
+        {
+            foreach (var item in assets)
+            {
+                if (item is JsonObject asset) scene.Assets.Add(Asset.FromJson(asset));
+            }
+        }
         if (obj["layers"] is JsonArray layers)
         {
             foreach (var item in layers)

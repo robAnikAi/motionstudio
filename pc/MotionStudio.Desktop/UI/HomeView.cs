@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using MotionStudio.Data;
 using MotionStudio.Model;
@@ -67,9 +68,10 @@ public sealed class HomeView : UserControl
         gradient.GradientStops.Add(new Avalonia.Media.GradientStop(Color.Parse("#101422"), 1));
 
         var pills = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        pills.Children.Add(Skin.Pill("v1.0.0-build", new SolidColorBrush(Color.Parse("#A9B8FF"))));
+        pills.Children.Add(Skin.Pill("v2.0.0-build", new SolidColorBrush(Color.Parse("#A9B8FF"))));
         pills.Children.Add(Skin.Pill("Kotlin · Android"));
         pills.Children.Add(Skin.Pill("C# · Windows"));
+        pills.Children.Add(Skin.Pill("3D · звук"));
         pills.Children.Add(Skin.Pill("FFmpeg"));
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 6, 0, 0) };
@@ -79,7 +81,7 @@ public sealed class HomeView : UserControl
 
         var column = new StackPanel { Spacing = 10 };
         column.Children.Add(Skin.Text("MotionStudio", 34, Brushes.White, bold: true));
-        column.Children.Add(Skin.Text("Нативный редактор motion-графики: сцены, keyframe-анимация, экспорт MP4.",
+        column.Children.Add(Skin.Text("Нативный редактор motion-графики: сцены, keyframe-анимация, 3D-объекты, звук и экспорт MP4.",
             13.5, new SolidColorBrush(Color.Parse("#AEB9DA"))));
         column.Children.Add(pills);
         column.Children.Add(buttons);
@@ -236,9 +238,135 @@ public sealed class HomeView : UserControl
         return card;
     }
 
-    private void CreateProject()
+    private async void CreateProject()
     {
-        var scene = Scene.Create("Новый проект", 1920, 1080, 8, 60);
+        var owner = TopLevel.GetTopLevel(this) as Window;
+        if (owner is null) return;
+
+        var formats = new (string Title, string Subtitle, int Width, int Height)[]
+        {
+            ("16:9", "1920×1080 · YouTube", 1920, 1080),
+            ("9:16", "1080×1920 · Reels", 1080, 1920),
+            ("1:1", "1080×1080 · квадрат", 1080, 1080),
+            ("4:3", "1440×1080 · классика", 1440, 1080),
+        };
+        var durations = new[] { 5.0, 8.0, 10.0, 15.0, 30.0 };
+        var selected = 0;
+        var cancelled = false;
+
+        var dialog = new Window
+        {
+            Title = "Новый проект",
+            Width = 660,
+            Height = 520,
+            CanResize = false,
+            Background = new SolidColorBrush(Skin.Bg),
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+        };
+
+        var nameBox = new TextBox { Text = "Новый проект", Margin = new Thickness(0, 4, 0, 12), Padding = new Thickness(9, 6) };
+        var duration = new ComboBox
+        {
+            ItemsSource = durations.Select(d => $"{d:0} секунд").ToList(),
+            SelectedIndex = 1,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Margin = new Thickness(0, 4, 0, 0),
+        };
+
+        var tiles = new WrapPanel { Orientation = Orientation.Horizontal };
+        var tileButtons = new List<Button>();
+        void Select(int index)
+        {
+            selected = index;
+            for (var i = 0; i < tileButtons.Count; i++)
+            {
+                tileButtons[i].BorderBrush = i == selected ? Skin.AccentBrush : Skin.LineBrush;
+                tileButtons[i].Background = new SolidColorBrush(i == selected ? Color.Parse("#1D2637") : Skin.Surface);
+            }
+        }
+        for (var i = 0; i < formats.Length; i++)
+        {
+            var position = i;
+            var format = formats[i];
+            var column = new StackPanel { Spacing = 2 };
+            column.Children.Add(new Border
+            {
+                Height = 86,
+                CornerRadius = new CornerRadius(10),
+                ClipToBounds = true,
+                Child = new Image { Source = AspectPreview(format.Width, format.Height), Stretch = Stretch.UniformToFill },
+            });
+            column.Children.Add(Skin.Text(format.Title, 13, Skin.TextBrush, bold: true).Also(t => t.Margin = new Thickness(0, 8, 0, 0)));
+            column.Children.Add(Skin.Text(format.Subtitle, 10, Skin.MutedBrush));
+            var button = new Button
+            {
+                Content = column,
+                Width = 146,
+                Margin = new Thickness(0, 0, 8, 0),
+                Padding = new Thickness(7),
+                CornerRadius = new CornerRadius(12),
+                BorderThickness = new Thickness(1),
+                Background = new SolidColorBrush(Skin.Surface),
+                BorderBrush = Skin.LineBrush,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            };
+            button.Click += (_, _) => Select(position);
+            tileButtons.Add(button);
+            tiles.Children.Add(button);
+        }
+        Select(0);
+
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 18, 0, 0) };
+        actions.Children.Add(Skin.PrimaryButton("Создать", () => dialog.Close()));
+        actions.Children.Add(Skin.GhostButton("Отмена", () => { cancelled = true; dialog.Close(); }));
+
+        var panel = new StackPanel { Margin = new Thickness(22), Spacing = 3 };
+        panel.Children.Add(Skin.Text("Новый проект", 19, bold: true));
+        panel.Children.Add(Skin.Text("Разрешение выбирается один раз — потом его нельзя изменить ни в редакторе, ни при экспорте.",
+            11.5, Skin.MutedBrush, wrap: true));
+        panel.Children.Add(Skin.Text("Название", 11, Skin.MutedBrush).Also(t => t.Margin = new Thickness(0, 14, 0, 0)));
+        panel.Children.Add(nameBox);
+        panel.Children.Add(Skin.Text("Формат кадра", 11, Skin.MutedBrush));
+        panel.Children.Add(tiles);
+        panel.Children.Add(Skin.Text("Длительность (её всегда можно поменять)", 11, Skin.MutedBrush).Also(t => t.Margin = new Thickness(0, 12, 0, 0)));
+        panel.Children.Add(duration);
+        panel.Children.Add(actions);
+        dialog.Content = new ScrollViewer { Content = panel };
+
+        await dialog.ShowDialog(owner);
+        if (cancelled) return;
+
+        var chosen = formats[Math.Clamp(selected, 0, formats.Length - 1)];
+        var scene = BuildStarterScene(
+            string.IsNullOrWhiteSpace(nameBox.Text) ? "Новый проект" : nameBox.Text!.Trim(),
+            chosen.Width,
+            chosen.Height,
+            durations[Math.Clamp(duration.SelectedIndex, 0, durations.Length - 1)]);
+        var created = _store.CreateFrom(scene);
+        _openProject(created.Id);
+    }
+
+    private static Bitmap AspectPreview(int width, int height)
+    {
+        var bitmap = new RenderTargetBitmap(new PixelSize(160, 100), new Vector(96, 96));
+        using (var context = bitmap.CreateDrawingContext())
+        {
+            context.FillRectangle(new SolidColorBrush(Color.Parse("#07090E")), new Rect(0, 0, 160, 100));
+            var scale = Math.Min(128.0 / width, 72.0 / height);
+            var w = width * scale;
+            var h = height * scale;
+            var rect = new Rect((160 - w) / 2, (100 - h) / 2, w, h);
+            context.DrawRectangle(
+                new SolidColorBrush(Color.FromArgb(60, 110, 139, 255)),
+                new Pen(new SolidColorBrush(Skin.Accent), 2),
+                rect, 4, 4);
+        }
+        return bitmap;
+    }
+
+    private static Scene BuildStarterScene(string name, int width, int height, double seconds)
+    {
+        var scene = Scene.Create(name, width, height, seconds, 60);
         scene.BackgroundGradient = new Gradient
         {
             Type = "linear",
@@ -262,8 +390,7 @@ public sealed class HomeView : UserControl
         title.SetKeyframe("scaleY", 0, 0.92, "easeOutBack");
         title.SetKeyframe("scaleY", 0.9, 1, "easeOutBack");
         scene.Add(title);
-        var created = _store.CreateFrom(scene);
-        _openProject(created.Id);
+        return scene;
     }
 
     private async void ImportJson()
@@ -296,13 +423,15 @@ public sealed class HomeView : UserControl
     private void ShowAbout()
     {
         var panel = new StackPanel { Spacing = 8, Margin = new Thickness(24), Width = 420 };
-        panel.Children.Add(Skin.Text("MotionStudio 1.0.0-build", 20, bold: true));
+        panel.Children.Add(Skin.Text("MotionStudio 2.0.0-build", 20, bold: true));
         panel.Children.Add(Skin.Text(
             "Нативный редактор motion-графики.\n\n" +
             "• Android-версия написана на Kotlin: Canvas-рендер, свой таймлайн и инспектор, экспорт через FFmpeg.\n" +
             "• ПК-версия написана на C# (Avalonia) и использует тот же формат проекта.\n" +
-            "• Шаблоны, keyframe-анимация, JSON-обмен между платформами.\n\n" +
-            "Первая готовая сборка, версия 1.0.0-build.", 12.5, wrap: true));
+            "• Папка проекта: звуки и картинки, которые можно ставить на таймлайн много раз.\n" +
+            "• 3D-объекты и 3D-камера в одном таймлайне с плоскими слоями.\n" +
+            "• Звук попадает в MP4, разрешение фиксируется при создании проекта.\n\n" +
+            "Версия 2.0.0-build.", 12.5, wrap: true));
         panel.Children.Add(Skin.GhostButton("Закрыть", () => (panel.Parent as Window)?.Close()));
         var window = new Window
         {

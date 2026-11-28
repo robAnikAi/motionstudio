@@ -12,7 +12,7 @@ public sealed class MainWindow : Window
 
     public MainWindow(bool demo = false)
     {
-        Title = "MotionStudio 1.0.0-build";
+        Title = "MotionStudio 2.0.0-build";
         Width = 1280;
         Height = 820;
         MinWidth = 1040;

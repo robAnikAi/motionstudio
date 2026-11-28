@@ -65,6 +65,7 @@ class FfmpegVideoRenderer(private val context: Context) {
     private var pipePath: String? = null
     private var outputFile: File? = null
     private var audioFile: File? = null
+    private var audioClips: List<AudioClip> = emptyList()
     private var encoderName = ""
     private var container = "mp4"
     private var width = 1920
@@ -77,6 +78,17 @@ class FfmpegVideoRenderer(private val context: Context) {
     private var fileName = "motionstudio.mp4"
     private val logTail = ArrayDeque<String>()
     @Volatile private var writerError: String? = null
+
+    /** One sound to mix into the video: a file, a window inside it and a delay. */
+    private class AudioClip(
+        val path: String,
+        val delayMs: Int,
+        val sourceMs: Int,
+        val durationMs: Int,
+        val volume: Float,
+        val fadeIn: Float,
+        val fadeOut: Float,
+    )
 
     /* ------------------------------- capabilities --------------------------- */
 
@@ -289,6 +301,7 @@ class FfmpegVideoRenderer(private val context: Context) {
             fileName = "$base.${container}"
             outputFile = File(context.cacheDir, "ff-out-${System.currentTimeMillis()}.$container")
 
+            audioClips = parseClips(opts.optJSONArray("audio"))
             val audio = opts.optString("audioWavBase64", "")
             if (audio.isNotEmpty()) {
                 val bytes = android.util.Base64.decode(audio, android.util.Base64.DEFAULT)
@@ -337,7 +350,8 @@ class FfmpegVideoRenderer(private val context: Context) {
                 .put("width", width)
                 .put("height", height)
                 .put("fps", fps)
-                .put("audio", audioFile != null)
+                .put("audio", audioFile != null || audioClips.isNotEmpty())
+                .put("audioClips", audioClips.size)
                 .put("command", command.take(400))
                 .toString()
         } catch (t: Throwable) {
@@ -346,14 +360,73 @@ class FfmpegVideoRenderer(private val context: Context) {
         }
     }
 
+    private fun parseClips(array: JSONArray?): List<AudioClip> {
+        if (array == null) return emptyList()
+        val clips = mutableListOf<AudioClip>()
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index) ?: continue
+            val path = item.optString("path")
+            if (path.isBlank() || !File(path).exists()) continue
+            clips.add(
+                AudioClip(
+                    path = path,
+                    delayMs = item.optInt("delayMs", 0).coerceAtLeast(0),
+                    sourceMs = item.optInt("sourceMs", 0).coerceAtLeast(0),
+                    durationMs = item.optInt("durationMs", 0).coerceAtLeast(60),
+                    volume = item.optDouble("volume", 1.0).toFloat().coerceIn(0f, 4f),
+                    fadeIn = item.optDouble("fadeIn", 0.0).toFloat().coerceAtLeast(0f),
+                    fadeOut = item.optDouble("fadeOut", 0.0).toFloat().coerceAtLeast(0f),
+                ),
+            )
+        }
+        return clips
+    }
+
+    /** Trim, fade, delay and mix every audio layer into one [aout] track. */
+    private fun audioGraph(): String {
+        val chains = audioClips.mapIndexed { index, clip ->
+            val beginning = clip.sourceMs / 1000.0
+            val ending = (clip.sourceMs + clip.durationMs) / 1000.0
+            val length = clip.durationMs / 1000.0
+            val chain = StringBuilder()
+            chain.append("atrim=start=").append(seconds(beginning)).append(":end=").append(seconds(ending))
+            chain.append(",asetpts=PTS-STARTPTS")
+            if (clip.volume < 0.999f) chain.append(",volume=").append(seconds(clip.volume.toDouble()))
+            if (clip.fadeIn > 0.02f) chain.append(",afade=t=in:st=0:d=").append(seconds(minOf(clip.fadeIn.toDouble(), length)))
+            val fadeOutStart = length - clip.fadeOut
+            if (clip.fadeOut > 0.02f && fadeOutStart > 0.02) {
+                chain.append(",afade=t=out:st=").append(seconds(fadeOutStart))
+                    .append(":d=").append(seconds(minOf(clip.fadeOut.toDouble(), fadeOutStart)))
+            }
+            if (clip.delayMs > 5) chain.append(",adelay=").append(clip.delayMs).append("|").append(clip.delayMs)
+            chain.append(",aformat=sample_rates=44100:channel_layouts=stereo")
+            "[${index + 1}:a]$chain[a$index]"
+        }
+        val mix = if (audioClips.size == 1) {
+            "[a0]anull[aout]"
+        } else {
+            audioClips.indices.joinToString("") { "[a$it]" } +
+                "amix=inputs=${audioClips.size}:normalize=0:dropout_transition=0[aout]"
+        }
+        return (chains + mix).joinToString(";")
+    }
+
+    private fun seconds(value: Double): String = String.format(java.util.Locale.US, "%.3f", value)
+
     private fun buildCommand(pipe: String, output: String, encoder: String, bitrateKbps: Int, withAudio: Boolean): String {
         val kbps = if (bitrateKbps > 0) bitrateKbps else estimateKbps()
+        val hasClips = audioClips.isNotEmpty()
         val args = StringBuilder()
         args.append("-y -hide_banner -nostdin ")
         args.append("-f image2pipe -framerate $fps -c:v mjpeg -i ").append(quoted(pipe)).append(' ')
-        if (withAudio) args.append("-i ").append(quoted(audioFile!!.absolutePath)).append(' ')
+        if (!hasClips && withAudio) args.append("-i ").append(quoted(audioFile!!.absolutePath)).append(' ')
+        if (hasClips) audioClips.forEach { clip -> args.append("-i ").append(quoted(clip.path)).append(' ') }
         args.append("-map 0:v:0 ")
-        if (withAudio) args.append("-map 1:a:0 ")
+        if (!hasClips && withAudio) args.append("-map 1:a:0 ")
+        if (hasClips) {
+            args.append("-filter_complex ").append(quoted(audioGraph())).append(' ')
+            args.append("-map ").append(quoted("[aout]")).append(' ')
+        }
         args.append("-vf ").append(quoted("format=yuv420p,scale=$width:$height")).append(' ')
         when (encoder) {
             "h264_mediacodec", "hevc_mediacodec" ->
@@ -365,7 +438,7 @@ class FfmpegVideoRenderer(private val context: Context) {
             else -> args.append("-c:v mpeg4 -q:v 3 ")
         }
         args.append("-r $fps -pix_fmt yuv420p ")
-        if (withAudio) args.append("-c:a aac -b:a 192k -ar 44100 -ac 2 -shortest ")
+        if (withAudio || hasClips) args.append("-c:a aac -b:a 192k -ar 44100 -ac 2 -shortest ")
         if (container == "mp4") args.append("-movflags +faststart ")
         args.append(quoted(output))
         return args.toString()

@@ -1,15 +1,21 @@
 package com.motionstudio.app.ui
 
 import android.app.AlertDialog
+import android.app.Dialog
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 
@@ -173,6 +179,113 @@ fun Context.pickColor(initial: String?, title: String = "Цвет", onPick: (Str
         .setNegativeButton(android.R.string.cancel, null)
         .setPositiveButton(android.R.string.ok) { _, _ -> onPick(input.text.toString().trim()) }
         .show()
+}
+
+/** One tile of a [pickSheet]: title, optional caption and a small preview image. */
+class SheetItem(
+    val title: String,
+    val subtitle: String = "",
+    val preview: Bitmap? = null,
+    val glyph: String = "",
+)
+
+/**
+ * Bottom sheet with picture tiles instead of a plain list of strings: every entry
+ * shows what it creates, which is how layers, 3D objects and media are added.
+ */
+fun Context.pickSheet(
+    title: String,
+    subtitle: String? = null,
+    items: List<SheetItem>,
+    onPick: (Int) -> Unit,
+) {
+    val dialog = Dialog(this)
+    val column = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = rounded(Palette.SURFACE, dp(22f).toFloat(), Palette.LINE)
+        setPadding(dp(16f), dp(16f), dp(16f), dp(8f))
+    }
+    column.addView(textView(title, 17f, Palette.TEXT, bold = true))
+    if (!subtitle.isNullOrBlank()) {
+        column.addView(textView(subtitle, 11f, Palette.MUTED).apply { setPadding(0, dp(5f), 0, 0) })
+    }
+
+    val grid = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(0, dp(12f), 0, 0)
+    }
+    items.chunked(3).forEachIndexed { rowIndex, row ->
+        val rowView = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row.forEachIndexed { col, item ->
+            val position = rowIndex * 3 + col
+            rowView.addView(
+                sheetCell(item) {
+                    dialog.dismiss()
+                    onPick(position)
+                },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = if (col < 2) dp(8f) else 0
+                },
+            )
+        }
+        repeat(3 - row.size) {
+            rowView.addView(View(this), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        grid.addView(rowView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(8f)
+        })
+    }
+
+    val scroll = ScrollView(this).apply { addView(grid) }
+    column.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+    column.addView(
+        textView("Закрыть", 13f, Palette.MUTED, gravity = Gravity.CENTER).apply {
+            setPadding(0, dp(10f), 0, dp(8f))
+            setOnClickListener { dialog.dismiss() }
+        },
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+    )
+
+    dialog.setContentView(column)
+    dialog.window?.apply {
+        setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        setLayout(
+            (resources.displayMetrics.widthPixels * 0.94f).toInt(),
+            (resources.displayMetrics.heightPixels * 0.78f).toInt(),
+        )
+        setGravity(Gravity.BOTTOM)
+        setDimAmount(0.55f)
+    }
+    dialog.show()
+}
+
+private fun Context.sheetCell(item: SheetItem, onClick: () -> Unit): View {
+    val cell = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = rounded(Palette.SURFACE_ALT, dp(14f).toFloat(), Palette.LINE)
+        setPadding(dp(8f), dp(8f), dp(8f), dp(9f))
+        isClickable = true
+        setOnClickListener { onClick() }
+    }
+    val frame = FrameLayout(this).apply {
+        background = rounded(Color.parseColor("#07090E"), dp(10f).toFloat())
+    }
+    if (item.preview != null) {
+        frame.addView(ImageView(this).apply {
+            setImageBitmap(item.preview)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            clipToOutline = true
+        }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    } else {
+        frame.addView(
+            textView(item.glyph.ifBlank { "◆" }, 24f, Palette.ACCENT, gravity = Gravity.CENTER),
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+        )
+    }
+    cell.addView(frame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(58f)))
+    cell.addView(textView(item.title, 12f, Palette.TEXT, bold = true).apply { setPadding(0, dp(7f), 0, 0) })
+    if (item.subtitle.isNotBlank()) cell.addView(textView(item.subtitle, 9.5f, Palette.MUTED))
+    return cell
 }
 
 fun Context.progressDialog(title: String): AlertDialog {

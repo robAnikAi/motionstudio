@@ -114,6 +114,20 @@ public static class ScenePainter
         if (!layer.VisibleAt(time)) return;
         var opacity = Math.Clamp(layer.Num("opacity", time), 0, 1);
         if (opacity <= 0.002) return;
+        // Sound and the camera have no pixels of their own.
+        if (layer.Type is "audio" or "camera3d") return;
+        if (Scene3D.Is3D(layer))
+        {
+            try
+            {
+                Scene3D.Draw(ctx, scene, layer, time);
+            }
+            catch
+            {
+                // one broken 3D layer must not blank the frame
+            }
+            return;
+        }
 
         var x = layer.Num("x", time);
         var y = layer.Num("y", time);
@@ -149,6 +163,9 @@ public static class ScenePainter
                     break;
                 case "line":
                     DrawLine(ctx, layer, time, w, pen);
+                    break;
+                case "image":
+                    DrawImage(ctx, scene, layer, w, h);
                     break;
                 case "circle":
                 case "ellipse":
@@ -218,6 +235,23 @@ public static class ScenePainter
         var trim = Math.Clamp(layer.Num("trimEnd", time), 0, 1);
         if (trim <= 0 || pen is null) return;
         ctx.DrawLine(pen, new Point(-w / 2, 0), new Point(-w / 2 + w * trim, 0));
+    }
+
+    private static void DrawImage(DrawingContext ctx, Scene scene, Layer layer, double w, double h)
+    {
+        var boxWidth = Math.Max(1, Math.Abs(w));
+        var boxHeight = Math.Max(1, Math.Abs(h));
+        var bitmap = MediaStore.Image(scene, scene.AssetFor(layer));
+        if (bitmap is null)
+        {
+            var pen = new Pen(new SolidColorBrush(Color.FromArgb(90, 138, 147, 169)), 2);
+            ctx.DrawRectangle(null, pen, new Rect(-boxWidth / 2, -boxHeight / 2, boxWidth, boxHeight), 14, 14);
+            return;
+        }
+        var scale = Math.Min(boxWidth / bitmap.PixelSize.Width, boxHeight / bitmap.PixelSize.Height);
+        var drawWidth = bitmap.PixelSize.Width * scale;
+        var drawHeight = bitmap.PixelSize.Height * scale;
+        ctx.DrawImage(bitmap, new Rect(-drawWidth / 2, -drawHeight / 2, drawWidth, drawHeight));
     }
 
     private static IBrush? glowBrush(Layer layer, double time)
@@ -324,7 +358,9 @@ public static class ScenePainter
     }
 
     private static double Measure(string text, Typeface typeface, double size) =>
-        new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, size, Brushes.White).Width;
+        string.IsNullOrWhiteSpace(text)
+            ? size * 0.3
+            : new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, size, Brushes.White).Width;
 
     /* ------------------------------------------------------------ particles */
 

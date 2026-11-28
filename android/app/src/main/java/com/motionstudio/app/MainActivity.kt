@@ -4,7 +4,10 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
@@ -20,14 +23,18 @@ import com.motionstudio.app.model.Scene
 import com.motionstudio.app.model.Stop
 import com.motionstudio.app.render.SceneRenderer
 import com.motionstudio.app.ui.Palette
+import com.motionstudio.app.ui.SheetItem
 import com.motionstudio.app.ui.accentDrawable
 import com.motionstudio.app.ui.askText
 import com.motionstudio.app.ui.choose
 import com.motionstudio.app.ui.dp
+import com.motionstudio.app.ui.pickSheet
 import com.motionstudio.app.ui.rounded
 import com.motionstudio.app.ui.textView
 import com.motionstudio.app.ui.toast
 import java.io.File
+import kotlin.math.min
+import kotlin.math.roundToInt
 
 /** Project browser: create, import, duplicate and open scenes. */
 class MainActivity : Activity() {
@@ -174,22 +181,66 @@ class MainActivity : Activity() {
 
     private fun createProject() {
         askText("Название проекта", "Новый проект") { name ->
-            choose("Формат кадра", listOf("16:9 · 1920×1080", "9:16 · 1080×1920", "1:1 · 1080×1080", "4:3 · 1440×1080")) { index ->
-                val (width, height) = when (index) {
-                    1 -> 1080 to 1920
-                    2 -> 1080 to 1080
-                    3 -> 1440 to 1080
-                    else -> 1920 to 1080
+            val formats = listOf(
+                Triple("16:9", "1920×1080 · YouTube", 1920 to 1080),
+                Triple("9:16", "1080×1920 · Reels", 1080 to 1920),
+                Triple("1:1", "1080×1080 · квадрат", 1080 to 1080),
+                Triple("4:3", "1440×1080 · классика", 1440 to 1080),
+            )
+            val items = formats.map { format ->
+                SheetItem(format.second, format.first, aspectPreview(format.third.first, format.third.second))
+            }
+            pickSheet(
+                "Формат кадра",
+                "Разрешение выбирается один раз — потом его нельзя изменить ни в редакторе, ни при экспорте.",
+                items,
+            ) { index ->
+                val (width, height) = formats[index].third
+                val durations = listOf(5.0, 8.0, 10.0, 15.0, 30.0)
+                pickSheet(
+                    "Длительность",
+                    "Её всегда можно поменять в свойствах сцены.",
+                    durations.map { seconds ->
+                        SheetItem("${seconds.roundToInt()} секунд", "${(seconds * 60).roundToInt()} кадров", glyph = "⏱")
+                    },
+                ) { durationIndex ->
+                    val scene = starterScene(
+                        name.trim().ifBlank { "Без названия" },
+                        width,
+                        height,
+                        durations[durationIndex],
+                    )
+                    store.createFrom(scene)
+                    openEditor(scene.id)
                 }
-                val scene = starterScene(name.trim().ifBlank { "Без названия" }, width, height)
-                store.createFrom(scene)
-                openEditor(scene.id)
             }
         }
     }
 
-    private fun starterScene(name: String, width: Int, height: Int): Scene {
-        val scene = Scene.create(name, width, height, 8.0, 60)
+    /** Small frame-outline picture for the format sheet. */
+    private fun aspectPreview(width: Int, height: Int): Bitmap {
+        val bitmap = Bitmap.createBitmap(200, 116, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(Color.parseColor("#07090E"))
+        val scale = min(176f / width, 92f / height)
+        val w = width * scale
+        val h = height * scale
+        val left = (200 - w) / 2f
+        val top = (116 - h) / 2f
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Palette.ACCENT
+            style = Paint.Style.STROKE
+            strokeWidth = 3f
+        }
+        canvas.drawRoundRect(RectF(left, top, left + w, top + h), 6f, 6f, paint)
+        paint.style = Paint.Style.FILL
+        paint.color = Color.argb(40, 110, 139, 255)
+        canvas.drawRoundRect(RectF(left, top, left + w, top + h), 6f, 6f, paint)
+        return bitmap
+    }
+
+    private fun starterScene(name: String, width: Int, height: Int, seconds: Double = 8.0): Scene {
+        val scene = Scene.create(name, width, height, seconds, 60)
         scene.background = "#080A12"
         scene.backgroundGradient = Gradient(
             "linear", 120.0,
@@ -261,10 +312,13 @@ class MainActivity : Activity() {
             .setMessage(
                 "Нативный редактор motion-графики для Android.\n\n" +
                     "• Сцены и keyframe-анимация на Kotlin\n" +
-                    "• Рендер на Canvas, экспорт MP4 через FFmpeg\n" +
+                    "• Папка проекта: звуки и картинки можно ставить на таймлайн много раз\n" +
+                    "• 3D-объекты и 3D-камера на том же таймлайне, что и плоские слои\n" +
+                    "• Разрешение выбирается при создании проекта и не меняется\n" +
+                    "• Рендер на Canvas, экспорт MP4 со звуком через FFmpeg\n" +
                     "• Шаблоны, импорт JSON, тёмная тема\n" +
                     "• Файлы сохраняются в Download/MotionStudio\n\n" +
-                    "Версия 1.0.0-build — первая готовая сборка.",
+                    "Версия 2.0.0-build.",
             )
             .setPositiveButton("Закрыть", null)
             .show()

@@ -20,6 +20,8 @@ class TimelineRow(
     val keyframes: List<Double>,
     val color: Int = Palette.ACCENT,
     val depth: Int = 0,
+    /** Sound layers show where they play instead of keyframes. */
+    val span: Pair<Double, Double>? = null,
 )
 
 /**
@@ -137,6 +139,20 @@ class TimelineView(context: Context, attrs: AttributeSet? = null) : View(context
             canvas.drawLine(labelWidth, top + rowHeight, width.toFloat(), top + rowHeight, paint)
             paint.style = Paint.Style.FILL
             canvas.drawRect(labelWidth - 1f, top, labelWidth, top + rowHeight, paint)
+
+            // Sound layers: a green bar from their first to their last second.
+            row.span?.let { span ->
+                val startX = timeToX(span.first)
+                val endX = timeToX(span.second).coerceAtLeast(startX + 3f)
+                paint.color = Color.argb(90, 57, 217, 138)
+                base.set(startX, top + rowHeight * 0.26f, endX, top + rowHeight * 0.74f)
+                canvas.drawRoundRect(base, 6f, 6f, paint)
+                paint.color = Color.argb(210, 57, 217, 138)
+                base.set(startX, top + rowHeight * 0.26f, startX + 2f, top + rowHeight * 0.74f)
+                canvas.drawRoundRect(base, 2f, 2f, paint)
+                base.set(endX - 2f, top + rowHeight * 0.26f, endX, top + rowHeight * 0.74f)
+                canvas.drawRoundRect(base, 2f, 2f, paint)
+            }
 
             // Track bar behind keyframes: shows the keyframe range.
             if (row.keyframes.isNotEmpty()) {

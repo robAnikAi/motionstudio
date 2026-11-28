@@ -6,16 +6,21 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.util.Base64
-import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.ProgressBar
+import android.widget.SeekBar
 import android.widget.Spinner
+import android.widget.TextView
 import com.motionstudio.app.FfmpegVideoRenderer
 import com.motionstudio.app.R
+import com.motionstudio.app.data.MediaLibrary
 import com.motionstudio.app.model.Scene
 import com.motionstudio.app.render.SceneRenderer
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
@@ -23,19 +28,14 @@ import kotlin.math.roundToInt
  *
  * Frames are computed at their exact timestamps (never screen-recorded) and pushed
  * as JPEG into the encoder pipe, so a 10 second 1080p clip needs one bitmap of RAM.
+ * The output resolution is always the project resolution: it is chosen once, when
+ * the project is created, and the export can never change it.
  */
 class ExportController(private val activity: Activity, private val scene: Scene) {
 
     private var cancelled = false
     private var progressDialog: AlertDialog? = null
 
-    private val resolutions = listOf(
-        "720p · 1280×720" to (1280 to 720),
-        "1080p · 1920×1080" to (1920 to 1080),
-        "1440p · 2560×1440" to (2560 to 1440),
-        "4K · 3840×2160" to (3840 to 2160),
-        "Как в сцене" to (scene.width to scene.height),
-    )
     private val fpsChoices = listOf("24 fps" to 24, "30 fps" to 30, "60 fps" to 60)
     private val codecs = listOf(
         "Авто (лучший доступный)" to "auto",
@@ -44,24 +44,69 @@ class ExportController(private val activity: Activity, private val scene: Scene)
         "H.265 · аппаратный" to "h265",
     )
 
+    private var from = 0.0
+    private var to = scene.duration
+
     fun showOptions() {
         val view = activity.layoutInflater.inflate(R.layout.dialog_export, null)
-        val spResolution = view.findViewById<Spinner>(R.id.sp_resolution)
         val spFps = view.findViewById<Spinner>(R.id.sp_fps)
         val spCodec = view.findViewById<Spinner>(R.id.sp_codec)
-        bind(spResolution, resolutions.map { it.first }, 1)
+        val tvResolution = view.findViewById<TextView>(R.id.tv_resolution)
+        val sbStart = view.findViewById<SeekBar>(R.id.sb_start)
+        val sbEnd = view.findViewById<SeekBar>(R.id.sb_end)
+        val tvStart = view.findViewById<TextView>(R.id.tv_start)
+        val tvEnd = view.findViewById<TextView>(R.id.tv_end)
+        val tvLength = view.findViewById<TextView>(R.id.tv_length)
+
+        tvResolution.text = "${scene.width}×${scene.height} · 🔒"
         bind(spFps, fpsChoices.map { it.first }, 1)
         bind(spCodec, codecs.map { it.first }, 0)
+
+        from = 0.0
+        to = scene.duration
+        sbStart.progress = 0
+        sbEnd.progress = 1000
+
+        fun refresh() {
+            tvStart.text = "Начало · ${formatTime(from)}"
+            tvEnd.text = "Конец · ${formatTime(to)}"
+            tvLength.text = "Длительность рендера: ${String.format("%.1f", to - from)} c · ${max(1, ((to - from) * scene.fps).roundToInt())} кадров при ${scene.fps} fps"
+        }
+        refresh()
+
+        sbStart.setOnSeekBarChangeListener(object : SimpleSeek() {
+            override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                from = scene.duration * progress / 1000.0
+                val minimumEnd = min(scene.duration, from + 0.2)
+                if (to < minimumEnd) {
+                    to = minimumEnd
+                    sbEnd.progress = (to / scene.duration * 1000).roundToInt().coerceIn(0, 1000)
+                }
+                refresh()
+            }
+        })
+        sbEnd.setOnSeekBarChangeListener(object : SimpleSeek() {
+            override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                to = scene.duration * progress / 1000.0
+                val maximumStart = max(0.0, to - 0.2)
+                if (from > maximumStart) {
+                    from = maximumStart
+                    sbStart.progress = (from / scene.duration * 1000).roundToInt().coerceIn(0, 1000)
+                }
+                refresh()
+            }
+        })
 
         AlertDialog.Builder(activity)
             .setTitle("Экспорт видео")
             .setView(view)
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton("Рендерить") { _, _ ->
-                val size = resolutions[spResolution.selectedItemPosition].second
                 val fps = fpsChoices[spFps.selectedItemPosition].second
                 val codec = codecs[spCodec.selectedItemPosition].second
-                start(size.first, size.second, fps, codec)
+                start(from, to, fps, codec)
             }
             .show()
     }
@@ -73,12 +118,21 @@ class ExportController(private val activity: Activity, private val scene: Scene)
         spinner.setSelection(selected.coerceIn(0, items.size - 1))
     }
 
-    private fun start(width: Int, height: Int, fps: Int, codec: String) {
+    private fun formatTime(value: Double): String {
+        val minutes = (value / 60).toInt()
+        val seconds = value - minutes * 60
+        return String.format("%02d:%04.1f", minutes, seconds)
+    }
+
+    private fun start(rangeFrom: Double, rangeTo: Double, fps: Int, codec: String) {
         cancelled = false
-        val evenWidth = (width / 2) * 2
-        val evenHeight = (height / 2) * 2
-        val frames = (scene.duration * fps).roundToInt().coerceAtLeast(1)
-        val bitrate = (evenWidth.toDouble() * evenHeight * fps * 0.12 / 1000).roundToInt().coerceIn(2500, 40000)
+        // The project resolution is the only output size; nothing rescales it.
+        val width = (scene.width / 2) * 2
+        val height = (scene.height / 2) * 2
+        val start = rangeFrom.coerceIn(0.0, scene.duration)
+        val end = rangeTo.coerceIn(start + 0.1, scene.duration)
+        val frames = ((end - start) * fps).roundToInt().coerceAtLeast(1)
+        val bitrate = (width.toDouble() * height * fps * 0.12 / 1000).roundToInt().coerceIn(2500, 40000)
 
         val dialog = activity.progressDialog("Подготовка FFmpeg…")
         dialog.show()
@@ -93,13 +147,14 @@ class ExportController(private val activity: Activity, private val scene: Scene)
             val encoder = FfmpegVideoRenderer(activity)
             try {
                 val payload = JSONObject()
-                    .put("width", evenWidth)
-                    .put("height", evenHeight)
+                    .put("width", width)
+                    .put("height", height)
                     .put("fps", fps)
                     .put("frames", frames)
                     .put("codec", codec)
                     .put("bitrateKbps", bitrate)
                     .put("fileName", safeName() + ".mp4")
+                    .put("audio", audioClips(start, end))
                 val started = JSONObject(encoder.start(payload.toString()))
                 if (!started.optBoolean("ok")) {
                     fail(started.optString("error", "FFmpeg не запустился"))
@@ -109,8 +164,8 @@ class ExportController(private val activity: Activity, private val scene: Scene)
                 var problem: String? = null
                 for (index in 0 until frames) {
                     if (cancelled) break
-                    val time = index.toDouble() / fps
-                    val bitmap = renderer.renderBitmap(scene, time, evenWidth, evenHeight)
+                    val time = start + index.toDouble() / fps
+                    val bitmap = renderer.renderBitmap(scene, time, width, height)
                     val buffer = ByteArrayOutputStream()
                     bitmap.compress(Bitmap.CompressFormat.JPEG, 92, buffer)
                     bitmap.recycle()
@@ -149,6 +204,29 @@ class ExportController(private val activity: Activity, private val scene: Scene)
                 fail("${t.javaClass.simpleName}: ${t.message}")
             }
         }.start()
+    }
+
+    /** Audio layers of the export window, trimmed to it, for FFmpeg's filter graph. */
+    private fun audioClips(start: Double, end: Double): JSONArray {
+        val clips = JSONArray()
+        scene.layers.filter { it.type == "audio" && it.visible }.forEach { layer ->
+            val (layerStart, layerEnd) = scene.audioRange(layer)
+            val clipStart = max(start, layerStart)
+            val clipEnd = min(end, layerEnd)
+            if (clipEnd - clipStart < 0.05) return@forEach
+            val file = MediaLibrary.file(scene, scene.assetFor(layer)) ?: return@forEach
+            clips.put(
+                JSONObject()
+                    .put("path", file.absolutePath)
+                    .put("delayMs", ((clipStart - start) * 1000).roundToInt().coerceAtLeast(0))
+                    .put("sourceMs", ((clipStart - layerStart) * 1000).roundToInt().coerceAtLeast(0))
+                    .put("durationMs", ((clipEnd - clipStart) * 1000).roundToInt().coerceAtLeast(60))
+                    .put("volume", layer.num("volume", clipStart).coerceIn(0f, 1f))
+                    .put("fadeIn", layer.num("fadeIn", clipStart).coerceAtLeast(0f))
+                    .put("fadeOut", layer.num("fadeOut", clipStart).coerceAtLeast(0f)),
+            )
+        }
+        return clips
     }
 
     private fun fail(message: String) {
@@ -204,4 +282,9 @@ class ExportController(private val activity: Activity, private val scene: Scene)
 
     private fun safeName(): String =
         scene.name.replace(Regex("[^\\p{L}\\p{N}_ -]+"), "_").trim().ifBlank { "motionstudio" }
+
+    private abstract class SimpleSeek : SeekBar.OnSeekBarChangeListener {
+        override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
+        override fun onStopTrackingTouch(seekBar: SeekBar) = Unit
+    }
 }

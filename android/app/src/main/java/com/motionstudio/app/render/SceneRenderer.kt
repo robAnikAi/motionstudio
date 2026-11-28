@@ -12,6 +12,7 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import com.motionstudio.app.data.MediaLibrary
 import com.motionstudio.app.model.Colors
 import com.motionstudio.app.model.Gradient
 import com.motionstudio.app.model.Layer
@@ -124,6 +125,12 @@ class SceneRenderer {
         if (!layer.visibleAt(time)) return
         val opacity = layer.num("opacity", time).coerceIn(0f, 1f)
         if (opacity <= 0.002f) return
+        // Sound and the camera have no pixels of their own.
+        if (layer.type == "audio" || layer.type == "camera3d") return
+        if (Scene3D.is3D(layer)) {
+            runCatching { Scene3D.draw(canvas, scene, layer, time, fill) }
+            return
+        }
 
         val save = canvas.save()
         canvas.translate(layer.num("x", time), layer.num("y", time))
@@ -140,6 +147,7 @@ class SceneRenderer {
         when (layer.type) {
             "text" -> drawText(canvas, layer, time, w, h)
             "particles" -> drawParticles(canvas, layer, time)
+            "image" -> drawImage(canvas, scene, layer, time, w, h, opacity)
             "group" -> Unit
             "line" -> drawLine(canvas, layer, time, w)
             "circle", "ellipse" -> {
@@ -213,6 +221,33 @@ class SceneRenderer {
         stroke.strokeWidth = max(0.5f, layer.num("strokeWidth", time))
         stroke.color = Colors.parse(strokeColor ?: "#FFFFFF")
         stroke.alpha = (Color.alpha(stroke.color) * opacity).toInt().coerceIn(0, 255)
+    }
+
+    /* ----------------------------------------------------------------- image */
+
+    private fun drawImage(canvas: Canvas, scene: Scene, layer: Layer, time: Double, w: Float, h: Float, opacity: Float) {
+        val boxW = abs(w).coerceAtLeast(1f)
+        val boxH = abs(h).coerceAtLeast(1f)
+        val bitmap = MediaLibrary.image(scene, scene.assetFor(layer))
+        if (bitmap == null) {
+            fill.reset()
+            fill.isAntiAlias = true
+            fill.style = Paint.Style.STROKE
+            fill.strokeWidth = 2f
+            fill.color = Color.argb((90 * opacity).toInt(), 138, 147, 169)
+            rect.set(-boxW / 2f, -boxH / 2f, boxW / 2f, boxH / 2f)
+            canvas.drawRoundRect(rect, 14f, 14f, fill)
+            return
+        }
+        val scale = min(boxW / bitmap.width, boxH / bitmap.height)
+        val drawW = bitmap.width * scale
+        val drawH = bitmap.height * scale
+        rect.set(-drawW / 2f, -drawH / 2f, drawW / 2f, drawH / 2f)
+        fill.reset()
+        fill.isAntiAlias = true
+        fill.isFilterBitmap = true
+        fill.alpha = (255 * opacity).toInt().coerceIn(0, 255)
+        canvas.drawBitmap(bitmap, null, rect, fill)
     }
 
     /* ------------------------------------------------------------------ text */

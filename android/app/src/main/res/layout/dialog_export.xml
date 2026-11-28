@@ -5,23 +5,30 @@
     android:orientation="vertical"
     android:paddingLeft="20dp"
     android:paddingTop="6dp"
-    android:paddingRight="20dp">
+    android:paddingRight="20dp"
+    android:paddingBottom="8dp">
 
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Разрешение"
+        android:text="Разрешение проекта (менять нельзя)"
         android:textColor="@color/muted"
         android:textSize="11sp" />
 
-    <Spinner
-        android:id="@+id/sp_resolution"
+    <TextView
+        android:id="@+id/tv_resolution"
         android:layout_width="match_parent"
-        android:layout_height="48dp" />
+        android:layout_height="wrap_content"
+        android:paddingTop="4dp"
+        android:text="1920×1080"
+        android:textColor="@color/text"
+        android:textSize="15sp"
+        android:textStyle="bold" />
 
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
         android:text="Кадров в секунду"
         android:textColor="@color/muted"
         android:textSize="11sp" />
@@ -44,11 +51,50 @@
         android:layout_height="48dp" />
 
     <TextView
+        android:id="@+id/tv_start"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="Начало"
+        android:textColor="@color/muted"
+        android:textSize="11sp" />
+
+    <SeekBar
+        android:id="@+id/sb_start"
+        android:layout_width="match_parent"
+        android:layout_height="32dp"
+        android:max="1000"
+        android:progress="0" />
+
+    <TextView
+        android:id="@+id/tv_end"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Конец"
+        android:textColor="@color/muted"
+        android:textSize="11sp" />
+
+    <SeekBar
+        android:id="@+id/sb_end"
+        android:layout_width="match_parent"
+        android:layout_height="32dp"
+        android:max="1000"
+        android:progress="1000" />
+
+    <TextView
+        android:id="@+id/tv_length"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:textColor="@color/muted"
+        android:textSize="11sp" />
+
+    <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
         android:lineSpacingExtra="2dp"
-        android:text="Каждый кадр рисуется нативно и отправляется в FFmpeg без записи на диск. Готовый файл появится в Download/MotionStudio."
+        android:text="Каждый кадр рисуется нативно в разрешении проекта и отправляется в FFmpeg без записи на диск. Звуковые слои попадают в MP4 вместе с видео. Готовый файл появится в Download/MotionStudio."
         android:textColor="@color/muted"
         android:textSize="11sp" />
 </LinearLayout>

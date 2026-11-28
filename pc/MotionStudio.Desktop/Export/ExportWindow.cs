@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 using Avalonia;
 using Avalonia.Controls;
@@ -14,24 +15,24 @@ namespace MotionStudio.Export;
 
 /// <summary>
 /// Renders every frame with the same painter as the preview and pipes PNGs into
-/// FFmpeg (ffmpeg.exe next to the app, or one found on PATH).
-/// Without FFmpeg the frames are written as a PNG sequence instead of failing silently.
+/// FFmpeg (ffmpeg.exe next to the app, or one found on PATH), mixing the project
+/// audio layers into the same file.
+///
+/// The output resolution is always the project resolution: it is chosen when the
+/// project is created and never changes, not in the editor and not here.
+/// Without FFmpeg the frames are written as a PNG sequence instead of failing.
 /// </summary>
 public sealed class ExportWindow : Window
 {
-    private static readonly (string Label, int W, int H)[] Resolutions =
-    {
-        ("720p · 1280×720", 1280, 720),
-        ("1080p · 1920×1080", 1920, 1080),
-        ("1440p · 2560×1440", 2560, 1440),
-        ("4K · 3840×2160", 3840, 2160),
-    };
-
     private static readonly int[] FrameRates = { 24, 30, 60 };
 
+    private sealed record AudioClip(string Path, int DelayMs, int SourceMs, int DurationMs, double Volume, double FadeIn, double FadeOut);
+
     private readonly Scene _scene;
-    private readonly ComboBox _resolution;
     private readonly ComboBox _frameRate;
+    private readonly Slider _from;
+    private readonly Slider _to;
+    private readonly TextBlock _rangeLabel = Skin.Text("", 11, Skin.MutedBrush, wrap: true);
     private readonly ProgressBar _progress = new() { Minimum = 0, Maximum = 100, Height = 6 };
     private readonly TextBlock _status = Skin.Text("Готов к рендеру.", 11.5, Skin.MutedBrush, wrap: true);
     private readonly Button _start;
@@ -43,26 +44,35 @@ public sealed class ExportWindow : Window
     {
         _scene = scene;
         Title = "Экспорт видео";
-        Width = 540;
-        Height = 460;
+        Width = 560;
+        Height = 540;
         CanResize = false;
         Background = new SolidColorBrush(Skin.Bg);
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
-        _resolution = new ComboBox
-        {
-            ItemsSource = Resolutions.Select(r => r.Label).ToList(),
-            SelectedIndex = 1,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            Margin = new Thickness(0, 4, 0, 10),
-        };
         _frameRate = new ComboBox
         {
             ItemsSource = FrameRates.Select(f => $"{f} fps").ToList(),
-            SelectedIndex = Array.IndexOf(FrameRates, Math.Clamp(scene.Fps, 24, 60) == 60 ? 60 : scene.Fps > 30 ? 60 : 30),
+            SelectedIndex = Math.Max(0, Array.IndexOf(FrameRates, scene.Fps is 24 or 30 or 60 ? scene.Fps : 30)),
             HorizontalAlignment = HorizontalAlignment.Stretch,
             Margin = new Thickness(0, 4, 0, 10),
         };
+
+        _from = new Slider { Minimum = 0, Maximum = Math.Max(0.2, scene.Duration), Value = 0, Margin = new Thickness(0, -4, 0, -6) };
+        _to = new Slider { Minimum = 0, Maximum = Math.Max(0.2, scene.Duration), Value = scene.Duration, Margin = new Thickness(0, -4, 0, -6) };
+        _from.PropertyChanged += (_, e) =>
+        {
+            if (e.Property != Slider.ValueProperty) return;
+            if (_to.Value < _from.Value + 0.2) _to.Value = Math.Min(scene.Duration, _from.Value + 0.2);
+            UpdateRange();
+        };
+        _to.PropertyChanged += (_, e) =>
+        {
+            if (e.Property != Slider.ValueProperty) return;
+            if (_from.Value > _to.Value - 0.2) _from.Value = Math.Max(0, _to.Value - 0.2);
+            UpdateRange();
+        };
+        UpdateRange();
 
         _folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "MotionStudio");
         Directory.CreateDirectory(_folder);
@@ -82,6 +92,7 @@ public sealed class ExportWindow : Window
         buttons.Children.Add(close);
 
         var ffmpeg = FindFfmpeg();
+        var audioLayers = scene.Layers.Count(l => l.Type == "audio" && l.Visible);
         Content = new StackPanel
         {
             Margin = new Thickness(24),
@@ -90,21 +101,48 @@ public sealed class ExportWindow : Window
             {
                 Skin.Text("Экспорт видео", 19, bold: true),
                 Skin.Text("Каждый кадр рисуется в точной временной точке и отправляется в FFmpeg.", 11.5, Skin.MutedBrush, wrap: true),
-                Skin.Text("Разрешение", 11, Skin.MutedBrush).Also(t => t.Margin = new Thickness(0, 16, 0, 0)),
-                _resolution,
-                Skin.Text("Кадров в секунду", 11, Skin.MutedBrush),
+                Skin.Text($"Разрешение проекта · {scene.Width}×{scene.Height} · зафиксировано", 11, Skin.MutedBrush)
+                    .Also(t => t.Margin = new Thickness(0, 16, 0, 0)),
+                Skin.Text($"{scene.Width}×{scene.Height}", 15, Skin.TextBrush, bold: true),
+                Skin.Text("Разрешение фиксируется при создании проекта и не меняется при экспорте.", 10.5, Skin.MutedBrush, wrap: true),
+                Skin.Text("Кадров в секунду", 11, Skin.MutedBrush).Also(t => t.Margin = new Thickness(0, 12, 0, 0)),
                 _frameRate,
+                Skin.Text("Начало", 11, Skin.MutedBrush),
+                _from,
+                Skin.Text("Конец", 11, Skin.MutedBrush),
+                _to,
+                _rangeLabel,
+                Skin.Text(
+                    audioLayers > 0
+                        ? $"Звуковых слоёв: {audioLayers}. Они будут смикшированы в MP4 вместе с видео."
+                        : "Звуковых слоёв нет: видео будет без звука.",
+                    11, Skin.MutedBrush, wrap: true).Also(t => t.Margin = new Thickness(0, 10, 0, 0)),
                 Skin.Text(
                     ffmpeg is null
-                        ? "FFmpeg не найден: будет сохранена последовательность PNG-кадров."
+                        ? "FFmpeg не найден: будет сохранена последовательность PNG-кадров без звука."
                         : $"FFmpeg: {ffmpeg}",
-                    11, ffmpeg is null ? new SolidColorBrush(Skin.Danger) : Skin.MutedBrush, wrap: true),
-                _progress.Also(p => p.Margin = new Thickness(0, 18, 0, 8)),
+                    11, ffmpeg is null ? new SolidColorBrush(Skin.Danger) : Skin.MutedBrush, wrap: true)
+                    .Also(t => t.Margin = new Thickness(0, 8, 0, 0)),
+                _progress.Also(p => p.Margin = new Thickness(0, 14, 0, 8)),
                 _status,
                 Skin.Text($"Файлы сохраняются в {_folder}", 10.5, Skin.MutedBrush, wrap: true).Also(t => t.Margin = new Thickness(0, 8, 0, 0)),
                 buttons,
             },
         };
+    }
+
+    private void UpdateRange()
+    {
+        var length = Math.Max(0.1, _to.Value - _from.Value);
+        var fps = FrameRates[Math.Max(0, _frameRate.SelectedIndex)];
+        _rangeLabel.Text = $"Рендерим {FormatTime(_from.Value)} – {FormatTime(_to.Value)} · {length:0.0} c · {Math.Max(1, Math.Round(length * fps)):0} кадров";
+    }
+
+    private static string FormatTime(double value)
+    {
+        var minutes = (int)(value / 60);
+        var seconds = value - minutes * 60;
+        return string.Format(CultureInfo.InvariantCulture, "{0:00}:{1:00.0}", minutes, seconds);
     }
 
     private async Task StartAsync()
@@ -115,10 +153,12 @@ public sealed class ExportWindow : Window
             return;
         }
 
-        var resolution = Resolutions[Math.Max(0, _resolution.SelectedIndex)];
+        // The project resolution is the only output size; nothing rescales it.
+        var width = (_scene.Width / 2) * 2;
+        var height = (_scene.Height / 2) * 2;
         var fps = FrameRates[Math.Max(0, _frameRate.SelectedIndex)];
-        var width = (resolution.W / 2) * 2;
-        var height = (resolution.H / 2) * 2;
+        var start = Math.Clamp(_from.Value, 0, _scene.Duration);
+        var end = Math.Clamp(_to.Value, Math.Min(_scene.Duration, start + 0.1), _scene.Duration);
         _running = true;
         _start.Content = "Отмена";
         _progress.Value = 0;
@@ -126,11 +166,12 @@ public sealed class ExportWindow : Window
         var token = _cancellation.Token;
         var ffmpeg = FindFfmpeg();
         var output = Path.Combine(_folder, SafeName(_scene.Name) + ".mp4");
+        var clips = AudioClips(start, end);
 
         try
         {
-            if (ffmpeg is null) await ExportFramesAsync(width, height, fps, token);
-            else await ExportVideoAsync(ffmpeg, output, width, height, fps, token);
+            if (ffmpeg is null) await ExportFramesAsync(width, height, fps, start, end, token);
+            else await ExportVideoAsync(ffmpeg, output, width, height, fps, start, end, clips, token);
         }
         catch (OperationCanceledException)
         {
@@ -149,16 +190,55 @@ public sealed class ExportWindow : Window
         }
     }
 
-    private async Task ExportVideoAsync(string ffmpeg, string output, int width, int height, int fps, CancellationToken token)
+    /// <summary>Audio layers of the export window, trimmed to it.</summary>
+    private List<AudioClip> AudioClips(double start, double end)
+    {
+        var clips = new List<AudioClip>();
+        foreach (var layer in _scene.Layers.Where(l => l.Type == "audio" && l.Visible))
+        {
+            var (layerStart, layerEnd) = _scene.AudioRange(layer);
+            var clipStart = Math.Max(start, layerStart);
+            var clipEnd = Math.Min(end, layerEnd);
+            if (clipEnd - clipStart < 0.05) continue;
+            var path = MediaStore.PathFor(_scene, _scene.AssetFor(layer));
+            if (path is null) continue;
+            clips.Add(new AudioClip(
+                path,
+                (int)Math.Max(0, Math.Round((clipStart - start) * 1000)),
+                (int)Math.Max(0, Math.Round((clipStart - layerStart) * 1000)),
+                (int)Math.Max(60, Math.Round((clipEnd - clipStart) * 1000)),
+                Math.Clamp(layer.Num("volume", clipStart), 0, 4),
+                Math.Max(0, layer.Num("fadeIn", clipStart)),
+                Math.Max(0, layer.Num("fadeOut", clipStart))));
+        }
+        return clips;
+    }
+
+    private async Task ExportVideoAsync(string ffmpeg, string output, int width, int height, int fps, double start, double end, List<AudioClip> clips, CancellationToken token)
     {
         var arguments = new List<string>
         {
             "-y", "-hide_banner", "-f", "image2pipe", "-framerate", fps.ToString(),
             "-c:v", "png", "-i", "pipe:0",
+        };
+        foreach (var clip in clips) arguments.AddRange(new[] { "-i", clip.Path });
+        if (clips.Count > 0)
+        {
+            arguments.AddRange(new[] { "-filter_complex", AudioGraph(clips) });
+            arguments.AddRange(new[] { "-map", "0:v:0", "-map", "[aout]" });
+        }
+        else
+        {
+            arguments.AddRange(new[] { "-map", "0:v:0" });
+        }
+        arguments.AddRange(new[]
+        {
             "-vf", $"scale={width}:{height},format=yuv420p",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-            "-movflags", "+faststart", output,
-        };
+        });
+        if (clips.Count > 0) arguments.AddRange(new[] { "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2", "-shortest" });
+        arguments.AddRange(new[] { "-movflags", "+faststart", output });
+
         var info = new ProcessStartInfo(ffmpeg)
         {
             RedirectStandardInput = true,
@@ -180,12 +260,12 @@ public sealed class ExportWindow : Window
         };
         process.BeginErrorReadLine();
 
-        var frames = Math.Max(1, (int)Math.Round(_scene.Duration * fps));
+        var frames = Math.Max(1, (int)Math.Round((end - start) * fps));
         var stdin = process.StandardInput.BaseStream;
         for (var index = 0; index < frames; index++)
         {
             token.ThrowIfCancellationRequested();
-            var png = RenderFrame(width, height, index / (double)fps);
+            var png = RenderFrame(width, height, start + index / (double)fps);
             await stdin.WriteAsync(png, token);
             if (index % 3 == 0 || index == frames - 1)
             {
@@ -207,18 +287,53 @@ public sealed class ExportWindow : Window
         }
 
         _progress.Value = 100;
-        _status.Text = $"Готово: {output}";
+        _status.Text = clips.Count > 0 ? $"Готово: {output} (со звуком)" : $"Готово: {output}";
     }
 
-    private async Task ExportFramesAsync(int width, int height, int fps, CancellationToken token)
+    /// <summary>Trim, fade, delay and mix every audio layer into one [aout] track.</summary>
+    private static string AudioGraph(List<AudioClip> clips)
+    {
+        var chains = new List<string>();
+        for (var index = 0; index < clips.Count; index++)
+        {
+            var clip = clips[index];
+            var beginning = clip.SourceMs / 1000.0;
+            var ending = (clip.SourceMs + clip.DurationMs) / 1000.0;
+            var length = clip.DurationMs / 1000.0;
+            var chain = new StringBuilder();
+            chain.Append("atrim=start=").Append(Seconds(beginning)).Append(":end=").Append(Seconds(ending));
+            chain.Append(",asetpts=PTS-STARTPTS");
+            if (clip.Volume < 0.999) chain.Append(",volume=").Append(Seconds(clip.Volume));
+            if (clip.FadeIn > 0.02) chain.Append(",afade=t=in:st=0:d=").Append(Seconds(Math.Min(clip.FadeIn, length)));
+            var fadeOutStart = length - clip.FadeOut;
+            if (clip.FadeOut > 0.02 && fadeOutStart > 0.02)
+            {
+                chain.Append(",afade=t=out:st=").Append(Seconds(fadeOutStart));
+                chain.Append(":d=").Append(Seconds(Math.Min(clip.FadeOut, fadeOutStart)));
+            }
+            if (clip.DelayMs > 5) chain.Append(",adelay=").Append(clip.DelayMs).Append('|').Append(clip.DelayMs);
+            chain.Append(",aformat=sample_rates=44100:channel_layouts=stereo");
+            chains.Add($"[{index + 1}:a]{chain}[a{index}]");
+        }
+        var mix = clips.Count == 1
+            ? "[a0]anull[aout]"
+            : string.Concat(Enumerable.Range(0, clips.Count).Select(i => $"[a{i}]")) +
+              $"amix=inputs={clips.Count}:normalize=0:dropout_transition=0[aout]";
+        chains.Add(mix);
+        return string.Join(";", chains);
+    }
+
+    private static string Seconds(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
+
+    private async Task ExportFramesAsync(int width, int height, int fps, double start, double end, CancellationToken token)
     {
         var target = Path.Combine(_folder, SafeName(_scene.Name) + "-frames");
         Directory.CreateDirectory(target);
-        var frames = Math.Max(1, (int)Math.Round(_scene.Duration * fps));
+        var frames = Math.Max(1, (int)Math.Round((end - start) * fps));
         for (var index = 0; index < frames; index++)
         {
             token.ThrowIfCancellationRequested();
-            var png = RenderFrame(width, height, index / (double)fps);
+            var png = RenderFrame(width, height, start + index / (double)fps);
             await File.WriteAllBytesAsync(Path.Combine(target, $"frame-{index:0000}.png"), png, token);
             if (index % 3 == 0)
             {
@@ -228,7 +343,7 @@ public sealed class ExportWindow : Window
             }
         }
         _progress.Value = 100;
-        _status.Text = $"Кадры сохранены в {target}. Установите FFmpeg рядом с exe, чтобы получать сразу MP4.";
+        _status.Text = $"Кадры сохранены в {target}. Установите FFmpeg рядом с exe, чтобы получать сразу MP4 со звуком.";
     }
 
     private byte[] RenderFrame(int width, int height, double time)

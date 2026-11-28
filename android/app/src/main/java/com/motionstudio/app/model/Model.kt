@@ -213,6 +213,23 @@ class Layer {
     var particleSpeed: Float = 40f
     var particleShape: String = "circle"
 
+    /* --- media -------------------------------------------------------------- */
+
+    /** Asset of the project media folder used by "image" and "audio" layers. */
+    var assetId: String? = null
+    var volume: Float = 1f
+    var fadeIn: Float = 0f
+    var fadeOut: Float = 0f
+
+    /* --- 3D ----------------------------------------------------------------- */
+
+    /** World Z for 3D objects and the camera; 0 for flat layers. */
+    var z: Float = 0f
+    var rx: Float = 0f
+    var ry: Float = 0f
+    var rz: Float = 0f
+    var fov: Float = 55f
+
     var trimEnd: Float = 1f
     var visible: Boolean = true
     var inTime: Double = 0.0
@@ -247,6 +264,14 @@ class Layer {
         "glowColor" -> glowColor
         "trimEnd" -> trimEnd
         "particleSpeed" -> particleSpeed
+        "z" -> z
+        "rx" -> rx
+        "ry" -> ry
+        "rz" -> rz
+        "fov" -> fov
+        "volume" -> volume
+        "fadeIn" -> fadeIn
+        "fadeOut" -> fadeOut
         else -> null
     }
 
@@ -324,6 +349,14 @@ class Layer {
             "glowSize" -> glowSize = value
             "trimEnd" -> trimEnd = value
             "particleSpeed" -> particleSpeed = value
+            "z" -> z = value
+            "rx" -> rx = value
+            "ry" -> ry = value
+            "rz" -> rz = value
+            "fov" -> fov = value
+            "volume" -> volume = value
+            "fadeIn" -> fadeIn = value
+            "fadeOut" -> fadeOut = value
         }
     }
 
@@ -367,6 +400,15 @@ class Layer {
         obj.put("size", size.toDouble())
         obj.put("particleSpeed", particleSpeed.toDouble())
         obj.put("shape", particleShape)
+        obj.put("assetId", assetId ?: JSONObject.NULL)
+        obj.put("volume", volume.toDouble())
+        obj.put("fadeIn", fadeIn.toDouble())
+        obj.put("fadeOut", fadeOut.toDouble())
+        obj.put("z", z.toDouble())
+        obj.put("rx", rx.toDouble())
+        obj.put("ry", ry.toDouble())
+        obj.put("rz", rz.toDouble())
+        obj.put("fov", fov.toDouble())
         obj.put("trimEnd", trimEnd.toDouble())
         obj.put("visible", visible)
         obj.put("inTime", inTime)
@@ -407,6 +449,12 @@ class Layer {
                 "particles" -> "Particles"
                 "group" -> "Group"
                 "rect" -> "Rectangle"
+                "image" -> "Image"
+                "audio" -> "Audio"
+                "cube" -> "Cube 3D"
+                "sphere" -> "Sphere 3D"
+                "plane" -> "Plane 3D"
+                "camera3d" -> "Camera 3D"
                 else -> type.replaceFirstChar { it.uppercase() }
             }
             when (type) {
@@ -440,6 +488,33 @@ class Layer {
                     layer.fill = null
                     layer.w = 0f
                     layer.h = 0f
+                }
+                "image" -> {
+                    layer.fill = null
+                    layer.w = 800f
+                    layer.h = 450f
+                }
+                "audio" -> {
+                    layer.fill = null
+                    layer.stroke = null
+                    layer.w = 0f
+                    layer.h = 0f
+                }
+                "cube", "sphere" -> {
+                    layer.fill = "#7C8BFF"
+                    layer.w = 400f
+                }
+                "plane" -> {
+                    layer.fill = "#2A3550"
+                    layer.w = 900f
+                    layer.h = 540f
+                }
+                "camera3d" -> {
+                    layer.fill = null
+                    layer.w = 0f
+                    layer.h = 0f
+                    layer.z = -1400f
+                    layer.fov = 55f
                 }
             }
             return layer
@@ -483,6 +558,15 @@ class Layer {
             layer.size = obj.optDouble("size", 4.0).toFloat()
             layer.particleSpeed = obj.optDouble("particleSpeed", 40.0).toFloat()
             layer.particleShape = obj.optString("shape", "circle")
+            layer.assetId = obj.optStringOrNull("assetId")
+            layer.volume = obj.optDouble("volume", 1.0).toFloat()
+            layer.fadeIn = obj.optDouble("fadeIn", 0.0).toFloat()
+            layer.fadeOut = obj.optDouble("fadeOut", 0.0).toFloat()
+            layer.z = obj.optDouble("z", 0.0).toFloat()
+            layer.rx = obj.optDouble("rx", 0.0).toFloat()
+            layer.ry = obj.optDouble("ry", 0.0).toFloat()
+            layer.rz = obj.optDouble("rz", 0.0).toFloat()
+            layer.fov = obj.optDouble("fov", 55.0).toFloat()
             layer.trimEnd = obj.optDouble("trimEnd", 1.0).toFloat()
             layer.visible = obj.optBoolean("visible", true)
             layer.inTime = obj.optDouble("inTime", 0.0)
@@ -548,6 +632,43 @@ fun sampleColor(track: List<Keyframe>, time: Double): String? {
     return Colors.mix(ca, cb, p)
 }
 
+/* ------------------------------------------------------------------- assets */
+
+/**
+ * One file of the project media folder. [file] is a file name inside the
+ * project's media directory, so a project folder is self-contained.
+ */
+class Asset {
+    var id: String = "A" + System.currentTimeMillis().toString(36) + Random.nextInt(100, 999)
+    var name: String = "asset"
+    var kind: String = "audio"
+    var file: String = ""
+    var duration: Double = 0.0
+    var width: Int = 0
+    var height: Int = 0
+
+    fun toJson(): JSONObject = JSONObject()
+        .put("id", id)
+        .put("name", name)
+        .put("kind", kind)
+        .put("file", file)
+        .put("duration", duration)
+        .put("width", width)
+        .put("height", height)
+
+    companion object {
+        fun fromJson(obj: JSONObject): Asset = Asset().apply {
+            id = obj.optString("id").ifBlank { id }
+            name = obj.optString("name", "asset")
+            kind = obj.optString("kind", "audio")
+            file = obj.optString("file", "")
+            duration = obj.optDouble("duration", 0.0)
+            width = obj.optInt("width", 0)
+            height = obj.optInt("height", 0)
+        }
+    }
+}
+
 /* ------------------------------------------------------------------- scene */
 
 class Scene {
@@ -560,6 +681,25 @@ class Scene {
     var background: String = "#080A12"
     var backgroundGradient: Gradient? = null
     var layers: MutableList<Layer> = mutableListOf()
+    var assets: MutableList<Asset> = mutableListOf()
+
+    fun findAsset(id: String?): Asset? = assets.firstOrNull { it.id == id }
+
+    fun assetFor(layer: Layer): Asset? = findAsset(layer.assetId)
+
+    fun addAsset(asset: Asset): Asset {
+        assets.add(asset)
+        return asset
+    }
+
+    /** Length of an audio layer on the timeline, clamped to the scene. */
+    fun audioRange(layer: Layer): Pair<Double, Double> {
+        val asset = assetFor(layer)
+        val length = asset?.duration?.takeIf { it > 0.05 } ?: (duration - layer.inTime)
+        val start = layer.inTime
+        val end = layer.outTime ?: (start + length)
+        return start to end.coerceAtMost(duration)
+    }
 
     fun findLayer(id: String?): Layer? = layers.firstOrNull { it.id == id }
 
@@ -597,6 +737,7 @@ class Scene {
         .put("fps", fps)
         .put("background", background)
         .put("backgroundGradient", backgroundGradient?.toJson() ?: JSONObject.NULL)
+        .put("assets", JSONArray().also { arr -> assets.forEach { arr.put(it.toJson()) } })
         .put("layers", JSONArray().also { arr -> layers.forEach { arr.put(it.toJson()) } })
 
     fun toProjectJson(): JSONObject = JSONObject()
@@ -627,6 +768,13 @@ class Scene {
             scene.fps = obj.optInt("fps", 60).coerceIn(1, 120)
             scene.background = obj.optString("background", "#080A12")
             scene.backgroundGradient = Gradient.fromJson(obj.optJSONObject("backgroundGradient"))
+            val assets = obj.optJSONArray("assets")
+            if (assets != null) {
+                for (i in 0 until assets.length()) {
+                    val item = assets.optJSONObject(i) ?: continue
+                    scene.assets.add(Asset.fromJson(item))
+                }
+            }
             val arr = obj.optJSONArray("layers") ?: JSONArray()
             for (i in 0 until arr.length()) {
                 val layer = arr.optJSONObject(i) ?: continue
