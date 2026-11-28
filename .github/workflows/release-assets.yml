@@ -1,0 +1,50 @@
+name: Attach release assets
+
+# Одноразовая задача: скачать готовые сборки 1.0.0-build и приложить их к релизу.
+on:
+  push:
+    paths:
+      - ".github/workflows/release-assets.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download build artifacts
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          fetch() {
+            page="$1"; dest="$2"
+            for attempt in 1 2 3 4 5; do
+              link=$(curl -fsSL -A "Mozilla/5.0" "$page" \
+                | grep -oE 'https://tmpfiles\.org/dl/[0-9]+\.[a-f0-9]+/[^"]+' | head -1 || true)
+              if [ -n "$link" ] && curl -fSL --retry 3 --retry-delay 5 --max-time 900 \
+                   -A "Mozilla/5.0" -o "$dest" "$link"; then
+                echo "ok: $dest ($(stat -c%s "$dest") bytes)"
+                return 0
+              fi
+              echo "attempt $attempt failed for $dest"
+              sleep 10
+            done
+            return 1
+          }
+          fetch "https://tmpfiles.org/wYAlvK4D3dx6/motionstudio-1.0.0-build.apk"     "out/MotionStudio-1.0.0-build.apk"
+          fetch "https://tmpfiles.org/wvABvT48YLAB/motionstudio-1.0.0-win64.zip"    "out/MotionStudio-1.0.0-win64.zip"
+          fetch "https://tmpfiles.org/wYAcv14c37Cl/motionstudio-1.0.0-source.tar.gz" "out/MotionStudio-1.0.0-source.tar.gz"
+          fetch "https://tmpfiles.org/wmA6vA4XYRfo/01-home.png"     "out/01-home.png"
+          fetch "https://tmpfiles.org/w6AyvC4KYUgj/02-editor.png"   "out/02-editor.png"
+          fetch "https://tmpfiles.org/wNA1vk4SYj6e/03-timeline.png" "out/03-timeline.png"
+          file out/*
+
+      - name: Upload to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release upload v1.0.0-build out/* --repo "$GITHUB_REPOSITORY" --clobber
+          gh release view v1.0.0-build --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | "\(.name) \(.size)"'
